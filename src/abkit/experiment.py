@@ -28,6 +28,8 @@ from .inference import (
     two_proportion_ztest,
     welch_ttest,
 )
+from .bayes import BayesResult, beta_binomial, normal_means
+from .cuped import CupedResult, cuped_test
 from .srm import DEFAULT_SRM_ALPHA, SRMResult, srm_check
 
 
@@ -45,6 +47,8 @@ class ExperimentResult:
     srm: SRMResult
     metrics: dict[str, MetricResult]
     robustness: dict[str, MetricResult] = field(default_factory=dict)
+    bayes: dict[str, BayesResult] = field(default_factory=dict)
+    cuped: dict[str, CupedResult] = field(default_factory=dict)
     primary: str | None = None
     guardrails: tuple[str, ...] = ()
     alpha: float = 0.05
@@ -105,6 +109,8 @@ def analyze(
     alpha: float = 0.05,
     srm_alpha: float = DEFAULT_SRM_ALPHA,
     bootstrap: bool = True,
+    bayesian: bool = True,
+    covariates: list[str] | None = None,
     seed: int | None = 0,
 ) -> ExperimentResult:
     """Analyse a two-group experiment.
@@ -115,11 +121,19 @@ def analyze(
        but the decision becomes "investigate".
     2. **Per-metric test**: two-proportion z-test for ``binary`` metrics,
        Welch's t-test for ``continuous`` metrics.
-    3. **Robustness check** (optional): a bootstrap CI for each continuous
+    3. **CUPED** (optional, when ``covariates`` are given): pre-experiment
+       columns are used to strip predictable noise from every metric. The
+       adjusted result replaces the plain one for the decision, and the plain
+       one is kept for comparison.
+    4. **Robustness check** (optional): a bootstrap CI for each continuous
        metric, because skewed metrics like revenue or session counts are where
        the t-test is most likely to mislead.
+    5. **Bayesian view** (optional): probability the treatment is better and
+       the expected loss of each choice. Reported alongside, not used for the
+       decision, so the decision rule stays the one fixed before the test.
     """
-    for col in [group_col, *metrics]:
+    covariates = list(covariates or [])
+    for col in [group_col, *metrics, *covariates]:
         if col not in df.columns:
             raise KeyError(f"Column '{col}' not found in data.")
     if primary is not None and primary not in metrics:
@@ -146,6 +160,8 @@ def analyze(
     c_df, t_df = df[groups == control], df[groups == treatment]
     results: dict[str, MetricResult] = {}
     robustness: dict[str, MetricResult] = {}
+    bayes: dict[str, BayesResult] = {}
+    cuped: dict[str, CupedResult] = {}
 
     for name, kind in metrics.items():
         c, t = c_df[name].astype(float), t_df[name].astype(float)
@@ -158,12 +174,25 @@ def analyze(
         else:
             raise ValueError(f"Unknown metric type '{kind}' for '{name}'.")
 
+        if bayesian:
+            fn = beta_binomial if kind == "binary" else normal_means
+            bayes[name] = fn(c, t, metric=name, seed=seed)
+
+        if covariates:
+            cuped[name] = cuped_test(
+                df, group_col, control, treatment, name, covariates,
+                alpha=alpha, is_rate=(kind == "binary"),
+            )
+            results[name] = cuped[name].adjusted
+
     return ExperimentResult(
         control=control,
         treatment=treatment,
         srm=srm,
         metrics=results,
         robustness=robustness,
+        bayes=bayes,
+        cuped=cuped,
         primary=primary,
         guardrails=tuple(guardrails),
         alpha=alpha,

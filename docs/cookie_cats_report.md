@@ -18,6 +18,16 @@ Observed split: gate_30: 44,700 users (49.56%, expected 50%), gate_40: 45,489 us
 
 - **sum_gamerounds**: a bootstrap (no distribution assumptions) gives a 95% CI of [-4.17, +1.03] vs the t-test's [-3.72, +1.4]. Both methods agree.
 
+## 4. Bayesian view: how likely is the treatment to be better?
+
+- **retention_7**: 0.1% chance the treatment is better. Expected loss if we ship it: 0.82 pp; if we keep the control: 0.00 pp.
+- **retention_1**: 3.7% chance the treatment is better. Expected loss if we ship it: 0.60 pp; if we keep the control: 0.00 pp.
+- **sum_gamerounds**: 18.7% chance the treatment is better. Expected loss if we ship it: 1.29; if we keep the control: 0.136.
+
+*Expected loss is the average amount we'd give up across all plausible outcomes, counting zero whenever the choice turns out right. A choice with a tiny expected loss is a safe bet even if the result isn't significant.*
+
+*This view is reported for intuition and is not used for the decision, so the decision rule stays the one fixed before the experiment.*
+
 ## Details
 
 | Metric | Method | Control | Treatment | Difference | Relative lift | 95% CI (diff) | p-value |

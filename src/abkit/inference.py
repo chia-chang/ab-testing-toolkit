@@ -35,6 +35,8 @@ class MetricResult:
     ci_high: float
     p_value: float
     alpha: float
+    is_rate: bool = False
+    """True when the metric is a proportion (shown as percentages)."""
 
     @property
     def relative_lift(self) -> float:
@@ -112,6 +114,7 @@ def two_proportion_ztest(
         ci_high=float(diff + z_crit * se),
         p_value=float(p_value),
         alpha=alpha,
+        is_rate=True,
     )
 
 

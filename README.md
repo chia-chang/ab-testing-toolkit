@@ -10,8 +10,10 @@ by one outlier, or a decision based on whichever of ten metrics happened to look
 
 1. **Trust check.** Is the traffic split what we designed? (Sample Ratio Mismatch test)
 2. **Measure.** How much did each metric move, with a confidence interval, not just a p-value?
-3. **Stress-test.** Does the answer survive a method with fewer assumptions? (bootstrap)
-4. **Decide.** Turn it into a plain-language recommendation: ship, don't ship, no clear winner, or investigate.
+3. **Sharpen.** Use what we knew about users *before* the test to strip out noise. (CUPED)
+4. **Stress-test.** Does the answer survive a method with fewer assumptions? (bootstrap)
+5. **Translate.** "There's a 97% chance the new version is better, and here's the risk if it isn't." (Bayesian view)
+6. **Decide.** Turn it into a plain-language recommendation: ship, don't ship, no clear winner, or investigate.
 
 Give it a table with one row per user and get back a report a product manager can read.
 
@@ -21,6 +23,10 @@ Give it a table with one row per user and get back a report a product manager ca
 pip install -e ".[dev]"
 python scripts/fetch_cookie_cats.py   # downloads the demo dataset
 python examples/cookie_cats.py        # writes docs/cookie_cats_report.md
+
+python scripts/fetch_hillstrom.py
+python examples/hillstrom.py          # writes docs/hillstrom_report.md
+python examples/cuped_simulation.py   # CUPED power demo, no download needed
 ```
 
 ```python
@@ -36,6 +42,7 @@ result = analyze(
     metrics={"retention_7": "binary", "retention_1": "binary", "sum_gamerounds": "continuous"},
     primary="retention_7",          # the one metric the decision is based on
     guardrails=["retention_1"],     # metrics that must not get worse
+    # covariates=["pre_spend"],     # optional: pre-experiment columns for CUPED
 )
 print(result.decision)        # "dont_ship"
 print(result.to_markdown())   # full plain-language report
@@ -66,6 +73,8 @@ What the tool surfaces that a quick analysis would miss:
   rounds (the next highest is 2,961), which makes the control group's standard deviation 2.5x the treatment group's.
   The bootstrap and t-test intervals differ for this reason. Both still agree there
   is no detectable effect, so the conclusion holds.
+- **The Bayesian view says it bluntly.** There is a 0.1% chance the later gate is
+  better for 7-day retention. Shipping it would cost an expected 0.82 percentage points.
 - **The decision rests on one pre-chosen metric.** Looking at three metrics raises the
   chance one looks significant by luck, so abkit decides on the primary metric and uses
   the others as guardrails and context.
@@ -75,12 +84,36 @@ would have come back after a week *not* come back. A common explanation
 (a hypothesis, not something this data proves) is that the gate acts as a forced break,
 and players who pause earlier stay interested longer.
 
+## Case study: CUPED, when it helps and when it doesn't
+
+CUPED (Deng et al., Microsoft, 2013) subtracts the part of each user's behaviour that
+was predictable before the test. Less noise means smaller effects become detectable,
+or the same answer arrives with fewer users. Two demos show both sides:
+
+**When pre-experiment data is informative** ([`examples/cuped_simulation.py`](examples/cuped_simulation.py)).
+A simulated shop where last month's spend predicts this month's. The treatment truly
+lifts spend by 2%, with 10,000 customers per group:
+
+| | Without CUPED | With CUPED |
+|---|---|---|
+| Noise removed | | 59% (worth 2.4x the customers) |
+| Real 2% lift detected, across 500 repeated experiments | 47% of the time | **81% of the time** |
+
+**When it isn't** ([Hillstrom email campaign](docs/hillstrom_report.md)). 42,613 retail
+customers randomly got a men's merchandise email or nothing. The email clearly works
+(conversion 0.57% → 1.25%), but the available pre-campaign data (recency, past spend,
+channel, ...) explains under 3% of the variation in visits and almost none in spend,
+so CUPED barely changes anything. abkit reports this instead of overselling it:
+CUPED is only as good as the covariates you feed it.
+
 ## What's inside
 
 | Module | What it does |
 |---|---|
 | [`srm.py`](src/abkit/srm.py) | Chi-square Sample Ratio Mismatch check, any number of groups and any designed split, with "ok / warning / mismatch" levels |
 | [`inference.py`](src/abkit/inference.py) | Two-proportion z-test, Welch's t-test, and percentile bootstrap, all returning one common result type |
+| [`cuped.py`](src/abkit/cuped.py) | CUPED variance reduction with one or many covariates (numeric or categorical) |
+| [`bayes.py`](src/abkit/bayes.py) | Beta-Binomial and normal posteriors: probability of being better, credible interval, expected loss |
 | [`experiment.py`](src/abkit/experiment.py) | `analyze()`: validation, SRM, per-metric tests, robustness checks, and the decision rule |
 | [`report.py`](src/abkit/report.py) | Plain-language Markdown report |
 
@@ -98,26 +131,30 @@ and players who pause earlier stay interested longer.
 
 The test suite checks the methods against known answers and against their own promises:
 
-- Results match SciPy and hand calculations.
+- Results match SciPy and hand calculations; Bayesian intervals match frequentist ones for large samples, as theory says they should.
 - **A/A simulations**: across 2,000 fake experiments with no real difference, each test
   calls a "winner" about 5% of the time, exactly what α = 0.05 promises.
   The SRM check's false alarm rate is verified the same way.
 - **Power simulation**: a real 10% → 11% lift with 20,000 users per group is detected
   over 85% of the time, in line with theory.
+- **CUPED**: removes exactly the expected share of noise (ρ²), stays unbiased across
+  300 simulated experiments, and keeps the false positive rate at 5%.
 
 ```bash
 pytest -q
 ```
 
+Why each piece works the way it does: [design decisions](docs/design-decisions.md).
+
 ## Roadmap
 
 - [x] SRM check, frequentist tests, bootstrap, decision report
 - [x] Cookie Cats demo
-- [ ] Bayesian view: "probability the treatment is better" and expected loss
-- [ ] CUPED: use pre-experiment data to reduce noise and reach a decision with fewer users
+- [x] Bayesian view: probability the treatment is better, and expected loss
+- [x] CUPED variance reduction, with a Hillstrom demo and a power simulation
 - [ ] Sequential testing: check results every day without inflating false positives
 - [ ] Interactive web app: upload a CSV, get the report
-- [ ] More demos (Criteo uplift, Hillstrom email campaign)
+- [ ] More demos (Criteo uplift)
 - [ ] A real A/B test on my own portfolio site, analysed with this tool
 
 ## License
