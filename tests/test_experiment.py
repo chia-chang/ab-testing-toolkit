@@ -71,3 +71,19 @@ def test_input_errors():
         analyze(df, "group", "A", "C", METRICS)
     with pytest.raises(ValueError):
         analyze(df, "group", "A", "B", {"revenue": "weird"})
+
+
+def test_trivial_but_significant_win_is_not_shipped():
+    df = make_df(200_000, 200_000, 0.100, 0.103, seed=2)
+    res = analyze(df, "group", "A", "B", {"converted": "binary"}, primary="converted",
+                  bootstrap=False, min_relative_lift=0.05)
+    assert res.metrics["converted"].is_significant
+    assert res.too_small_to_matter
+    assert res.decision == Decision.NO_CLEAR_WINNER
+    assert "Not worth shipping" in res.to_markdown()
+
+
+def test_ci_label_follows_alpha():
+    df = make_df(5_000, 5_000, 0.10, 0.11)
+    md = analyze(df, "group", "A", "B", METRICS, primary="converted", alpha=0.10).to_markdown()
+    assert "90% CI" in md and "95% CI" not in md

@@ -52,6 +52,16 @@ class ExperimentResult:
     primary: str | None = None
     guardrails: tuple[str, ...] = ()
     alpha: float = 0.05
+    min_relative_lift: float = 0.0
+    """Smallest relative improvement on the primary metric worth shipping."""
+
+    @property
+    def too_small_to_matter(self) -> bool:
+        """Primary metric improved significantly, but by less than ``min_relative_lift``."""
+        if self.primary is None:
+            return False
+        p = self.metrics[self.primary]
+        return p.is_significant and p.diff > 0 and p.relative_lift < self.min_relative_lift
 
     @property
     def decision(self) -> str:
@@ -68,7 +78,7 @@ class ExperimentResult:
         if self.primary is None:
             return Decision.NO_CLEAR_WINNER
         p = self.metrics[self.primary]
-        if not p.is_significant:
+        if not p.is_significant or self.too_small_to_matter:
             return Decision.NO_CLEAR_WINNER
         return Decision.SHIP if p.diff > 0 else Decision.DONT_SHIP
 
@@ -111,6 +121,7 @@ def analyze(
     bootstrap: bool = True,
     bayesian: bool = True,
     covariates: list[str] | None = None,
+    min_relative_lift: float = 0.0,
     seed: int | None = 0,
 ) -> ExperimentResult:
     """Analyse a two-group experiment.
@@ -131,6 +142,10 @@ def analyze(
     5. **Bayesian view** (optional): probability the treatment is better and
        the expected loss of each choice. Reported alongside, not used for the
        decision, so the decision rule stays the one fixed before the test.
+
+    ``min_relative_lift`` sets the smallest improvement worth shipping (0.02 =
+    2%). With huge samples, tiny effects become "significant"; this keeps a
+    real-but-trivial win from being reported as "ship".
     """
     covariates = list(covariates or [])
     for col in [group_col, *metrics, *covariates]:
@@ -196,4 +211,5 @@ def analyze(
         primary=primary,
         guardrails=tuple(guardrails),
         alpha=alpha,
+        min_relative_lift=min_relative_lift,
     )

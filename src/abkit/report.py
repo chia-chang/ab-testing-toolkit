@@ -22,6 +22,13 @@ _HEADLINES = {
 }
 
 
+def _headline(res: "ExperimentResult") -> str:
+    if res.too_small_to_matter:
+        return (f"➖ Not worth shipping: the improvement is real but smaller than the "
+                f"{res.min_relative_lift:.1%} minimum set before the test.")
+    return _HEADLINES[res.decision]
+
+
 def _is_rate(r: MetricResult) -> bool:
     return r.is_rate
 
@@ -98,9 +105,14 @@ def _srm_section(res: "ExperimentResult") -> list[str]:
     return lines
 
 
+def _ci(alpha: float) -> str:
+    return f"{1 - alpha:.0%} CI"
+
+
 def _table(results: list[MetricResult]) -> list[str]:
+    ci = _ci(results[0].alpha) if results else "CI"
     lines = [
-        "| Metric | Method | Control | Treatment | Difference | Relative lift | 95% CI (diff) | p-value |",
+        f"| Metric | Method | Control | Treatment | Difference | Relative lift | {ci} (diff) | p-value |",
         "|---|---|---|---|---|---|---|---|",
     ]
     for r in results:
@@ -117,7 +129,7 @@ def render_markdown(res: "ExperimentResult", title: str | None = None) -> str:
     lines: list[str] = [
         f"# {title or 'Experiment report'}: {res.treatment} vs {res.control}",
         "",
-        f"> **Decision: {_HEADLINES[res.decision]}**",
+        f"> **Decision: {_headline(res)}**",
         "",
     ]
 
@@ -173,7 +185,7 @@ def render_markdown(res: "ExperimentResult", title: str | None = None) -> str:
             t = res.metrics[name]
             agree = b.is_significant == t.is_significant
             lines.append(
-                f"- **{name}**: a bootstrap (no distribution assumptions) gives a 95% CI of "
+                f"- **{name}**: a bootstrap (no distribution assumptions) gives a {_ci(b.alpha)} of "
                 f"[{_fmt_diff(b, b.ci_low)}, {_fmt_diff(b, b.ci_high)}] vs the t-test's "
                 f"[{_fmt_diff(t, t.ci_low)}, {_fmt_diff(t, t.ci_high)}]. "
                 + (

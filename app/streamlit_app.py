@@ -1,9 +1,13 @@
-"""abkit web app: upload an experiment, get a plain answer.
+"""abkit web app: plan an A/B test, then read its result in plain words.
 
-The page is built for someone who has never run an A/B test: a one-sentence
-answer first, then three questions anyone can follow (rendered as soft
-HTML cards from app_ui.py), and the statistics
-tucked away for analysts who want to check the work.
+The page is built for someone who has never run an A/B test. Three modes:
+
+* **Plan a test**: how many people and days a test needs (plan_page.py).
+* **Analyze results**: upload a CSV or type in totals, get one answer and the
+  three checks behind it (soft HTML cards from app_ui.py).
+* **Examples**: the same analysis on real and simulated datasets.
+
+The statistics stay tucked away in an expander for analysts (technical.py).
 
     streamlit run app/streamlit_app.py
 """
@@ -14,22 +18,20 @@ import re
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
 from abkit import analyze
 from abkit.datasets import load_cookie_cats, load_hillstrom, simulate_shop
+from abkit.experiment import ExperimentResult
 from abkit.prep import (
     expand_totals, guess_count_col, guess_group_col, is_id_like, looks_aggregated, sum_totals, tidy_upload,
 )
-from abkit.experiment import ExperimentResult
 
 import app_ui
+from plan_page import ALPHAS, render_plan
+from technical import render_technical
 
-BLUE, ORANGE, GRAY = "#257de0", "#f47230", "#9c9c9c"
-TEXT, TEXT_2, GRID = "#191919", "#666666", "#e6e6e6"
-
-st.set_page_config(page_title="abkit · A/B test analyzer", page_icon="🧪", layout="wide")
+st.set_page_config(page_title="abkit · A/B test planner & analyzer", page_icon="🧪", layout="wide")
 
 # --------------------------------------------------------------------------- data
 
@@ -47,8 +49,8 @@ PRESETS = {
         },
         versions=("Gate at level 30 (old)", "Gate at level 40 (new)"),
         blurb=("**Real data, 90,189 players of the game Cookie Cats.** At some point players hit a "
-            "gate and must wait or pay to continue. Half the players had the gate at level 30 "
-            "(as before), half at level 40. **Question: does a later gate keep more players coming back?**"),
+               "gate and must wait or pay to continue. Half the players had the gate at level 30 "
+               "(as before), half at level 40. **Question: does a later gate keep more players coming back?**"),
     ),
     "hillstrom": dict(
         title="Online store: does a marketing email work?",
@@ -64,24 +66,26 @@ PRESETS = {
         },
         versions=("No email (old)", "Got the email (new)"),
         blurb=("**Real data, 42,613 customers of an online store.** Half got an email about men's "
-            "products, half got nothing. **Question: does sending the email make people buy more?**"),
+               "products, half got nothing. **Question: does sending the email make people buy more?**"),
     ),
     "shop": dict(
-        title="Online shop: CUPED showcase (simulated)",
+        title="Online shop: sharper answers with CUPED",
         loader=lambda: simulate_shop(),
         group_col="group", control="control", treatment="treatment",
         metrics={"spend": "continuous"},
         primary="spend", guardrails=[], covariates=["pre_spend"],
         labels={"spend": "Money spent ($)"},
         versions=("Old checkout", "New checkout"),
+        chip="Simulated data",
         blurb=("**Simulated data, 20,000 customers.** We built this data so the new checkout truly "
-            "raises spending by 2%, and each customer's spending last month is known. "
-            "Open *Technical details → CUPED* to see how last month's data makes the answer sharper."),
+               "raises spending by 2%, and each customer's spending last month is known. The note "
+               "under the metrics shows how much last month's data sharpens the answer."),
     ),
 }
-UPLOAD = "upload"
-TOTALS = "totals"
+PLAN, ANALYZE, EXAMPLES = "Plan", "Analyze", "Examples"
+UPLOAD, TOTALS = "upload", "totals"
 MAX_TOTAL_USERS = 5_000_000
+MIN_PER_GROUP = 30
 
 
 @st.cache_data(show_spinner="Loading data…")
@@ -94,17 +98,36 @@ def guess_kind(s: pd.Series) -> str:
     return "binary" if len(vals) <= 2 and set(map(float, vals)) <= {0.0, 1.0} else "continuous"
 
 
-# ---------------------------------------------------------------------- sidebar
+# ------------------------------------------------------------- sample files
 
-SAMPLE_PER_USER = (
-    "user_id,version,signed_up,minutes_on_site\n"
-    "1,old,no,3.2\n2,new,yes,7.5\n3,old,yes,5.0\n4,new,no,1.4\n5,old,no,2.8\n6,new,yes,6.1\n"
-)
-SAMPLE_DAILY = (
-    "date,version,visitors,signups\n"
-    "2026-12-01,old,700,61\n2026-12-01,new,690,75\n"
-    "2026-12-02,old,650,58\n2026-12-02,new,660,70\n"
-)
+@st.cache_data
+def sample_per_person(n: int = 4000, seed: int = 7) -> pd.DataFrame:
+    """A realistic per-person export: yes/no outcome plus a continuous one."""
+    rng = np.random.default_rng(seed)
+    version = rng.choice(["old", "new"], n)
+    new = version == "new"
+    signed_up = rng.random(n) < np.where(new, 0.125, 0.10)
+    minutes = rng.gamma(2.0, np.where(new, 2.6, 2.5)).round(1)
+    return pd.DataFrame({"user_id": np.arange(1, n + 1), "version": version,
+                         "signed_up": np.where(signed_up, "yes", "no"), "minutes_on_site": minutes})
+
+
+@st.cache_data
+def sample_daily(days: int = 14, seed: int = 7) -> pd.DataFrame:
+    """A typical analytics export: one row per day per version, already totalled."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for d in pd.date_range("2026-12-01", periods=days):
+        for v, rate in (("old", 0.09), ("new", 0.105)):
+            visitors = int(rng.normal(700, 40))
+            rows.append({"date": d.date().isoformat(), "version": v, "visitors": visitors,
+                         "signups": int(rng.binomial(visitors, rate))})
+    return pd.DataFrame(rows)
+
+
+SAMPLES = {"per_person": ("one row per person", sample_per_person),
+           "daily": ("one row per day", sample_daily)}
+
 FORMAT_GUIDE = """
 **Format A · one row per person** (best: every analysis works)
 
@@ -124,22 +147,63 @@ Yes/no columns can be written as `yes`/`no`, `TRUE`/`FALSE` or `1`/`0`.
 
 The app adds the rows up per version. Only yes/no outcomes (counts) can be analysed this way.
 
-**Only have four numbers?** Pick *I only have totals* in the sidebar and type them in.
+**Only have four numbers?** Pick *Type in totals* in the sidebar.
 """
+
+# Streamlit forgets a widget's value once the widget isn't drawn. Writing these keys back on
+# every run keeps the typed-in totals when the user visits another mode and comes back.
+TOTALS_DEFAULTS = {"t_metric": "Signed up", "t_old": "Old", "t_new": "New",
+                   "t_n_old": 5000, "t_k_old": 450, "t_n_new": 5000, "t_k_new": 520}
+for _k in TOTALS_DEFAULTS:
+    if _k in st.session_state:
+        st.session_state[_k] = st.session_state[_k]
+
+
+def reset_totals() -> None:
+    for k, v in TOTALS_DEFAULTS.items():
+        st.session_state[k] = v
+
+
+# ---------------------------------------------------------------------- sidebar
 
 st.html(app_ui.CSS)
 
 with st.sidebar:
-    st.header("Experiment")
-    options = [*PRESETS, UPLOAD, TOTALS]
-    source = st.radio(
-        "experiment", options, label_visibility="collapsed",
-        format_func=lambda k: {UPLOAD: "Upload my own CSV", TOTALS: "I only have totals"}.get(k)
-        or PRESETS[k]["title"],
+    st.header("What do you want to do?")
+    mode = st.radio(
+        "mode", [PLAN, ANALYZE, EXAMPLES], index=2, key="mode", label_visibility="collapsed",
+        format_func={PLAN: "📐  Plan a test", ANALYZE: "📊  Analyze my results", EXAMPLES: "✨  Examples"}.get,
     )
-    advanced = st.expander("Advanced settings")
+    st.caption({
+        PLAN: "Before launch: how many people and days you need.",
+        ANALYZE: "After the test: is the new version better?",
+        EXAMPLES: "See a finished analysis on real data.",
+    }[mode])
 
-preset: dict = PRESETS.get(source, {})
+    if mode == ANALYZE:
+        source = st.radio("Your data", [UPLOAD, TOTALS], key="analyze_source",
+                          format_func={UPLOAD: "Upload a CSV", TOTALS: "Type in totals"}.get)
+    elif mode == EXAMPLES:
+        source = st.radio("Example", list(PRESETS), key="example",
+                          format_func=lambda k: PRESETS[k]["title"])
+    else:
+        source = None
+    advanced = st.expander("Advanced settings") if mode != PLAN else None
+
+if mode == PLAN:
+    render_plan()
+    st.stop()
+
+preset: dict = dict(PRESETS.get(source, {}))
+fixed_columns = source in PRESETS  # column choices hidden: they're part of the dataset
+
+if mode == EXAMPLES:
+    st.html('<div class="ab note" style="margin:0 0 18px">👋<div><b>New here?</b> This is a finished '
+            'analysis of a real test. Pick <b>Plan a test</b> in the sidebar before you launch, or '
+            '<b>Analyze</b> to check your own results.</div></div>')
+
+if source in PRESETS:
+    df = load_preset(source)
 
 # ------------------------------------------------------------- totals: no file needed
 
@@ -149,30 +213,42 @@ if source == TOTALS:
         "No file needed. If your tool only shows how many people were in each version and how "
         "many of them converted, type those numbers in.",
     ))
+    for k, v in TOTALS_DEFAULTS.items():
+        st.session_state.setdefault(k, v)
     with st.container(border=True):
         st.markdown("##### ① What did you measure?")
-        metric_label = st.text_input("Name of the yes/no outcome", "Signed up",
-                                     help="E.g. bought something, clicked, signed up.")
+        metric_label = st.text_input("Name of the yes/no outcome", key="t_metric",
+                                     help="E.g. bought something, clicked, signed up.") or "Converted"
         st.markdown("##### ② Your numbers")
         c_old, c_new = st.columns(2)
         with c_old:
-            old_name = st.text_input("Old version name", "Old")
-            n_old = st.number_input("People who saw it", min_value=0, value=5000, step=100, key="n_old")
-            k_old = st.number_input(f"…of whom: {metric_label.lower()}", min_value=0, value=450, step=10, key="k_old")
+            old_name = st.text_input("Old version name", key="t_old")
+            n_old = st.number_input("People who saw it", min_value=1, step=100, key="t_n_old")
+            k_old = st.number_input(f"…of whom: {metric_label.lower()}", min_value=0, step=10, key="t_k_old")
         with c_new:
-            new_name = st.text_input("New version name", "New")
-            n_new = st.number_input("People who saw it", min_value=0, value=5000, step=100, key="n_new")
-            k_new = st.number_input(f"…of whom: {metric_label.lower()}", min_value=0, value=520, step=10, key="k_new")
+            new_name = st.text_input("New version name", key="t_new")
+            n_new = st.number_input("People who saw it", min_value=1, step=100, key="t_n_new")
+            k_new = st.number_input(f"…of whom: {metric_label.lower()}", min_value=0, step=10, key="t_k_new")
+        st.button("Reset to example numbers", on_click=reset_totals)
         st.caption("With totals only, the fairness check, the significance test and the Bayesian view "
-                   "all work. CUPED and the bootstrap need one row per user, so they're skipped.")
-    if k_old > n_old or k_new > n_new:
-        st.error("The number who converted can't be bigger than the number of people.")
-        st.stop()
+                   "all work. CUPED and the bootstrap need one row per person, so they're skipped.")
+    problems = []
+    for name, n, k in ((old_name, n_old, k_old), (new_name, n_new, k_new)):
+        if k > n:
+            problems.append(f"**{name}**: {k:,} converted, but only {n:,} people saw it. "
+                            "The number who converted can't be bigger.")
+        elif n < MIN_PER_GROUP:
+            problems.append(f"**{name}**: {n:,} people is too few. An A/B test needs at least "
+                            f"{MIN_PER_GROUP} per version, and usually far more.")
+    if not problems and (k_old + k_new == 0 or (k_old == n_old and k_new == n_new)):
+        problems.append("Everyone (or no one) converted in both versions, so there's nothing to compare. "
+                        "Check that the numbers are in the right boxes.")
     if n_old + n_new > MAX_TOTAL_USERS:
-        st.error(f"Totals mode supports up to {MAX_TOTAL_USERS:,} people in all.")
-        st.stop()
+        problems.append(f"Totals mode supports up to {MAX_TOTAL_USERS:,} people in all.")
     if old_name.strip() == new_name.strip():
-        st.error("Give the two versions different names.")
+        problems.append("Give the two versions different names.")
+    if problems:
+        st.error("\n\n".join(problems))
         st.stop()
     # Expanding totals into 0/1 rows gives exactly the same z-test, SRM and Beta posterior
     # as working from the totals directly, and lets the rest of the app stay unchanged.
@@ -183,6 +259,7 @@ if source == TOTALS:
     preset = dict(group_col="version", control=old_name, treatment=new_name,
                   metrics={"outcome": "binary"}, primary="outcome", guardrails=[], covariates=[],
                   labels={"outcome": metric_label}, versions=(old_name, new_name))
+    fixed_columns = True
 
 # ------------------------------------------------------------- upload: guided setup
 
@@ -195,18 +272,29 @@ if source == UPLOAD:
     with st.container(border=True):
         st.markdown("##### ① Upload your data")
         st.caption("A CSV where one column says which version each row belongs to. "
-                   "Two layouts work; open the guide if you're not sure which one you have.")
+                   "No file at hand? Load an example to see how it works.")
         file = st.file_uploader("CSV file", type="csv", label_visibility="collapsed")
+        e1, e2 = st.columns(2)
+        for col, (key, (name, make)) in zip((e1, e2), SAMPLES.items()):
+            if col.button(f"Load example: {name}", key=f"load_{key}", width="stretch"):
+                st.session_state["sample"] = key
         with st.expander("Which file layouts work? (with examples)"):
             st.markdown(FORMAT_GUIDE)
             d1, d2 = st.columns(2)
-            d1.download_button("Example: one row per person", SAMPLE_PER_USER,
-                               file_name="example_per_person.csv", width="stretch")
-            d2.download_button("Example: one row per day", SAMPLE_DAILY,
-                               file_name="example_daily_totals.csv", width="stretch")
-    if file is None:
+            for col, (key, (name, make)) in zip((d1, d2), SAMPLES.items()):
+                col.download_button(f"Download: {name}", make().to_csv(index=False),
+                                    file_name=f"example_{key}.csv", width="stretch")
+    if file is not None:
+        st.session_state.pop("sample", None)
+        raw = pd.read_csv(file)
+    elif st.session_state.get("sample"):
+        key = st.session_state["sample"]
+        raw = SAMPLES[key][1]()
+        st.info(f"Showing the example file ({SAMPLES[key][0]}, {len(raw):,} rows). Upload your own CSV "
+                "above to replace it.")
+    else:
         st.stop()
-    df = tidy_upload(pd.read_csv(file))
+    df = tidy_upload(raw)
     core = st.container(border=True)
     core.markdown("##### ② Check what the app found")
     cols = list(df.columns)
@@ -257,74 +345,66 @@ if source == UPLOAD:
         preset = dict(group_col="version", control=control_, treatment=treatment_,
                       metrics={c: "binary" for c in outcomes}, primary=primary_, guardrails=[],
                       covariates=[], labels={c: c for c in outcomes}, versions=(control_, treatment_))
-        core = advanced
+        fixed_columns = True
     else:
         preset = dict(group_col=up_group)
-elif source in PRESETS:
-    df = load_preset(source)
-    core = advanced
-else:
-    core = advanced
+        cols = list(df.columns)
+        with core:
+            left, right = st.columns(2)
+            group_col = up_group
+            groups = sorted(df[group_col].dropna().astype(str).unique())
+            if len(groups) < 2:
+                st.error("That column needs at least two versions.")
+                st.stop()
+            with left:
+                control = st.selectbox("Old version (control)", groups, index=next(
+                    (i for i, g in enumerate(groups) if re.search(r"old|control|^a$|base", g, re.I)), 0))
+                others = [g for g in groups if g != control]
+                treatment = st.selectbox("New version (treatment)", others)
+            with right:
+                numeric = [c for c in cols if c != group_col
+                           and (pd.api.types.is_numeric_dtype(df[c]) or df[c].dtype == bool)]
+                default_metrics = [c for c in numeric if not is_id_like(df, c)]
+                metric_names = st.multiselect("What did you measure?", numeric, default=default_metrics[:4])
+                if not metric_names:
+                    st.info("Pick at least one measurement.")
+                    st.stop()
+                primary = st.selectbox("Main goal (the decision is based on this)", metric_names,
+                                       help="Pick it before looking at results, so you can't cherry-pick.")
+
+if fixed_columns:
+    group_col, control, treatment = preset["group_col"], preset["control"], preset["treatment"]
+    metric_names, primary = list(preset["metrics"]), preset["primary"]
 
 cols = list(df.columns)
-with core:
-    if core is not advanced:
-        left, right = st.columns(2)
-    else:
-        left = right = st.container()
-    with left:
-        if source == UPLOAD and core is not advanced:
-            group_col = preset["group_col"]  # chosen in step ② above
-        else:
-            group_col = st.selectbox("Which column says the version?", cols,
-                                     index=cols.index(preset["group_col"]), key="group_col")
-        groups = sorted(df[group_col].dropna().astype(str).unique())
-        if len(groups) < 2:
-            st.error("That column needs at least two versions.")
-            st.stop()
-        control = st.selectbox(
-            "Old version (control)", groups,
-            index=groups.index(preset["control"]) if "control" in preset else next(
-                (i for i, g in enumerate(groups) if re.search(r"old|control|^a$|base", g, re.I)), 0),
-        )
-        others = [g for g in groups if g != control]
-        treatment = st.selectbox(
-            "New version (treatment)", others,
-            index=others.index(preset["treatment"]) if preset.get("treatment") in others else 0,
-        )
-    with right:
-        numeric = [c for c in cols if c != group_col
-                   and (pd.api.types.is_numeric_dtype(df[c]) or df[c].dtype == bool)]
-        default_metrics = [c for c in numeric if not is_id_like(df, c)]
-        metric_names = st.multiselect(
-            "What did you measure?", numeric,
-            default=list(preset["metrics"]) if "metrics" in preset else default_metrics[:4],
-        )
-        if not metric_names:
-            st.info("Pick at least one measurement.")
-            st.stop()
-        primary = st.selectbox(
-            "Main goal (the decision is based on this)", metric_names,
-            index=metric_names.index(preset["primary"]) if preset.get("primary") in metric_names else 0,
-            help="Pick it before looking at results, so you can't cherry-pick.",
-        )
 metrics = {m: (preset.get("metrics", {}).get(m) or guess_kind(df[m].astype(float))) for m in metric_names}
 
 with advanced:
+    st.markdown("**Your decision rules**")
+    min_lift = st.number_input(
+        "Smallest improvement worth shipping (%)", min_value=0.0, max_value=100.0, value=0.0, step=0.5,
+        help="Relative change. A real but tiny win below this reads 'Not worth shipping'. 0 = any real win.",
+    ) / 100
+    alpha = st.segmented_control(
+        "Significance level α (smaller = stricter)", list(ALPHAS), default=0.05,
+        format_func=ALPHAS.get, key="alpha",
+    ) or 0.05
     guardrails = st.multiselect(
         "Must not get worse", [m for m in metric_names if m != primary],
         default=[g for g in preset.get("guardrails", []) if g in metric_names and g != primary],
         help="If one of these gets significantly worse, the answer is 'don't ship'.",
     )
+    st.markdown("**Your test setup**")
+    planned_share = st.number_input(
+        "Planned share in the new version (%)", min_value=1, max_value=99, value=50, step=5,
+        help="The fairness check compares the real split with this. Most tests use 50%.",
+    ) / 100
+    cov_options = [c for c in cols if c not in (group_col, *metric_names)]
     covariates = st.multiselect(
-        "Data from before the test (for CUPED)",
-        [c for c in cols if c not in (group_col, *metric_names)],
-        default=preset.get("covariates", []),
+        "Data from before the test (for CUPED)", cov_options,
+        default=[c for c in preset.get("covariates", []) if c in cov_options],
         help="E.g. each user's spending last month. Never use anything measured during the test.",
-    )
-    alpha = st.select_slider(
-        "How strict? (significance level)", [0.01, 0.05, 0.10], value=0.05,
-        help="0.05 is the usual choice. Smaller = stricter.",
+        disabled=not cov_options,
     )
 
 labels = {m: preset.get("labels", {}).get(m, m) for m in metric_names}
@@ -336,23 +416,27 @@ old_name, new_name = preset.get("versions", (control, treatment))
 data = df[df[group_col].astype(str).isin([control, treatment])].copy()
 data[group_col] = data[group_col].astype(str)
 smallest = data[group_col].value_counts().min()
-if smallest < 30:
-    st.warning(f"One of the versions has only {smallest} users. Check that the version column and the "
-               "two versions are right; an A/B test needs at least a few dozen users per version.")
+if smallest < MIN_PER_GROUP:
+    st.warning(f"Fewer than {MIN_PER_GROUP} people per version is too few (one version has only "
+               f"{smallest}). Check that the version column and the two versions are right.")
     st.stop()
 
 
 @st.cache_data(show_spinner="Running the analysis…")
-def run(data, group_col, control, treatment, metrics, primary, guardrails, covariates, alpha):
+def run(data, group_col, control, treatment, metrics, primary, guardrails, covariates, alpha,
+        planned_share, min_lift):
     return analyze(
         data, group_col, control, treatment, metrics,
         primary=primary, guardrails=guardrails, covariates=covariates or None, alpha=alpha,
+        expected_ratios={control: 1 - planned_share, treatment: planned_share},
+        min_relative_lift=min_lift,
     )
 
 
 try:
     res: ExperimentResult = run(
-        data, group_col, control, treatment, metrics, primary, tuple(guardrails), tuple(covariates), alpha
+        data, group_col, control, treatment, metrics, primary, tuple(guardrails), tuple(covariates),
+        alpha, planned_share, min_lift,
     )
 except (ValueError, KeyError) as e:
     st.error(f"Can't analyse this setup: {e}")
@@ -362,149 +446,8 @@ except (ValueError, KeyError) as e:
 # ------------------------------------------------------------------------ results
 
 if source in PRESETS:
-    st.html(app_ui.header("Did the change work?", preset["blurb"]))
+    st.html(app_ui.header("Did the change work?", preset["blurb"], chip=preset.get("chip")))
 else:
     st.markdown("##### ③ Your results")
 st.html(app_ui.results(res, labels, old_name, new_name))
-
-
-# ------------------------------------------------------------------ technical details
-
-# ------------------------------------------------------------------ effect chart
-
-def base_layout(fig: go.Figure, height: int, xtitle: str) -> go.Figure:
-    fig.update_layout(
-        height=height, margin=dict(l=10, r=10, t=30, b=40),
-        plot_bgcolor="white", paper_bgcolor="white",
-        font=dict(color=TEXT, size=13), showlegend=False,
-        xaxis=dict(title=xtitle, gridcolor=GRID, zeroline=False, tickformat="+.1%",
-                   title_font=dict(color=TEXT_2)),
-        yaxis=dict(gridcolor="rgba(0,0,0,0)", automargin=True),
-        hoverlabel=dict(bgcolor="white", font_color=TEXT),
-    )
-    return fig
-
-
-def effect_chart(res: ExperimentResult) -> go.Figure:
-    names = list(res.metrics)
-    names.remove(res.primary)
-    names = [res.primary, *names][::-1]  # primary on top
-    fig = go.Figure()
-    fig.add_vline(x=0, line_color=TEXT_2, line_width=1)
-    for n in names:
-        r = res.metrics[n]
-        lo, hi = r.relative_ci
-        color = BLUE if r.is_significant else GRAY
-        label = n + (" (primary)" if n == res.primary else " (guardrail)" if n in res.guardrails else "")
-        fig.add_trace(go.Scatter(
-            x=[lo, hi], y=[label, label], mode="lines",
-            line=dict(color=color, width=3), hoverinfo="skip",
-        ))
-        fig.add_trace(go.Scatter(
-            x=[r.relative_lift], y=[label], mode="markers+text",
-            marker=dict(color=color, size=12, line=dict(color="white", width=2)),
-            text=[f"{r.relative_lift:+.1%}"], textposition="top center",
-            textfont=dict(color=TEXT),
-            hovertemplate=(f"<b>{n}</b><br>Change: {r.relative_lift:+.2%}<br>"
-                           f"95% CI: {lo:+.2%} to {hi:+.2%}<br>p = {r.p_value:.4f}<br>"
-                           f"{'Significant' if r.is_significant else 'Within noise'}<extra></extra>"),
-        ))
-    base_layout(fig, 90 + 70 * len(names), "Relative change vs control (dot = estimate, bar = 95% confidence interval)")
-    fig.update_yaxes(range=[-0.6, len(names) - 0.3])
-    return fig
-
-
-
-with st.expander("🔬 Technical details (for analysts)"):
-    st.caption("Confidence intervals, p-values, the Bayesian posterior and CUPED.")
-
-    st.markdown("**Relative change with 95% confidence intervals**")
-    st.plotly_chart(effect_chart(res), width="stretch")
-    st.caption("Blue = a real change (confidence interval doesn't cross zero). "
-               "Gray = could be noise (interval crosses zero).")
-
-
-
-    tabs = st.tabs(["📄 Plain-language report", "🎲 Bayesian view", "🔧 CUPED", "🗂 Data & numbers"])
-
-    with tabs[0]:
-        report = res.to_markdown()
-        st.markdown(report.split("\n", 2)[2])  # drop the H1, the page already has a title
-        st.download_button("Download report (.md)", report, file_name="experiment_report.md")
-
-    with tabs[1]:
-        st.markdown("Instead of *\"is it significant?\"*, this asks **\"how likely is the new "
-                    "version to be better, and what do we risk if we're wrong?\"**")
-        m = st.selectbox("Metric", list(res.bayes), key="bayes_metric")
-        bb, rr = res.bayes[m], res.metrics[m]
-        base = rr.control_mean or 1.0
-        # Large-sample posteriors are close to normal; draw the curve from the summary.
-        sd = (bb.cred_high - bb.cred_low) / (2 * 1.959964)
-        xs = np.linspace(bb.diff_mean - 4 * sd, bb.diff_mean + 4 * sd, 400)
-        ys = np.exp(-0.5 * ((xs - bb.diff_mean) / sd) ** 2)
-        rel = xs / base
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(x=rel, y=np.where(xs <= 0, ys, np.nan), fill="tozeroy",
-                                 line=dict(color=ORANGE, width=2), fillcolor="rgba(244,114,48,0.25)",
-                                 hoverinfo="skip"))
-        fig.add_trace(go.Scatter(x=rel, y=np.where(xs >= 0, ys, np.nan), fill="tozeroy",
-                                 line=dict(color=BLUE, width=2), fillcolor="rgba(37,125,224,0.25)",
-                                 hoverinfo="skip"))
-        fig.add_vline(x=0, line_color=TEXT_2, line_width=1)
-        fig.add_annotation(x=rel[np.argmax(ys)], y=1.08, showarrow=False,
-                           text=f"<b>{bb.prob_treatment_better:.1%}</b> chance treatment is better (blue area)",
-                           font=dict(color=TEXT))
-        base_layout(fig, 320, "Plausible true change vs control")
-        fig.update_yaxes(visible=False, range=[0, 1.18])
-        st.plotly_chart(fig, width="stretch")
-        unit = (lambda x: f"{x * 100:.2f} pp") if rr.is_rate else (lambda x: f"{x:,.3g}")
-        k1, k2, k3 = st.columns(3)
-        k1.metric("Chance treatment is better", f"{bb.prob_treatment_better:.1%}")
-        k2.metric("Expected loss if we ship", unit(bb.expected_loss_ship),
-                  help="Average amount lost across all plausible outcomes, counting zero where shipping was right.")
-        k3.metric("Expected loss if we don't", unit(bb.expected_loss_keep))
-        st.caption("Shown for intuition only. The decision above uses the rule fixed before the test.")
-
-    with tabs[2]:
-        if not res.cuped:
-            st.info("Add pre-experiment columns in the sidebar to use CUPED. "
-                    "Try the *Online shop* demo to see it in action.")
-        else:
-            st.markdown("CUPED subtracts the part of each metric that was **predictable before "
-                        "the test**, so the remaining comparison is less noisy.")
-            rows = []
-            for name, cr in res.cuped.items():
-                u, a = cr.unadjusted, cr.adjusted
-                rows.append(dict(metric=name, u=u, a=a, cr=cr))
-            fig = go.Figure()
-            for i, row in enumerate(rows[::-1]):
-                for r, color, lab, off in [(row["u"], GRAY, "Without CUPED", 0.18), (row["a"], BLUE, "With CUPED", -0.18)]:
-                    lo, hi = r.relative_ci
-                    y = i + off
-                    fig.add_trace(go.Scatter(x=[lo, hi], y=[y, y], mode="lines", line=dict(color=color, width=3),
-                                             hoverinfo="skip"))
-                    fig.add_trace(go.Scatter(
-                        x=[r.relative_lift], y=[y], mode="markers",
-                        marker=dict(color=color, size=11, line=dict(color="white", width=2)),
-                        hovertemplate=f"<b>{row['metric']} · {lab}</b><br>95% CI {lo:+.2%} to {hi:+.2%}"
-                                      f"<br>p = {r.p_value:.4f}<extra></extra>"))
-                    fig.add_annotation(x=hi, y=y, text=lab, showarrow=False, xanchor="left", xshift=8,
-                                       font=dict(color=TEXT_2, size=12))
-            fig.add_vline(x=0, line_color=TEXT_2, line_width=1)
-            base_layout(fig, 120 + 110 * len(rows), "Relative change vs control, 95% confidence interval")
-            fig.update_yaxes(tickvals=list(range(len(rows))), ticktext=[r["metric"] for r in rows[::-1]])
-            st.plotly_chart(fig, width="stretch")
-            cols_ = st.columns(len(rows))
-            for col, row in zip(cols_, rows):
-                cr = row["cr"]
-                col.metric(f"{row['metric']}: noise removed", f"{cr.variance_reduction:.0%}",
-                           f"worth {cr.sample_size_multiplier:.2f}x the users", delta_color="off", delta_arrow="off")
-            if any(r["cr"].variance_reduction < 0.05 for r in rows):
-                st.caption("Under 5% means the pre-experiment data barely predicts the metric, "
-                           "so CUPED can't help much here.")
-
-    with tabs[3]:
-        st.markdown("**Every test that was run**")
-        st.dataframe(res.to_frame().round(5), width="stretch", hide_index=True)
-        st.markdown(f"**Data preview** ({len(data):,} rows used)")
-        st.dataframe(data.head(200), width="stretch", hide_index=True)
+render_technical(res, data)

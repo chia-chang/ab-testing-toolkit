@@ -6,8 +6,13 @@ from .report import render_markdown
 from .bayes import BayesResult, beta_binomial, normal_means
 from .cuped import CupedResult, cuped_adjust, cuped_test
 from .srm import SRMResult, srm_check
+from .planning import SamplePlan, detectable_lift, sample_size_mean, sample_size_proportion
 
 __all__ = [
+    "SamplePlan",
+    "detectable_lift",
+    "sample_size_mean",
+    "sample_size_proportion",
     "BayesResult",
     "CupedResult",
     "Decision",
@@ -26,4 +31,4 @@ __all__ = [
     "welch_ttest",
 ]
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

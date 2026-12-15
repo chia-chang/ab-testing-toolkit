@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "abkit"
-version = "0.2.0"
+version = "0.3.0"
 description = "A small, honest experiment analysis engine: SRM checks, statistical tests and plain-language decision reports."
 readme = "README.md"
 requires-python = ">=3.10"

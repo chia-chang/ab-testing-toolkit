@@ -60,3 +60,24 @@ Statistical code can return plausible numbers while being wrong. So besides matc
 SciPy and hand calculations, the tests check that each method keeps its promises under
 simulation: about 5% false positives when nothing changed, the expected power when
 something did, and no bias from CUPED.
+
+## Planning a test
+
+- **Pooled-variance formula for two proportions**, with any split between the versions. It gives
+  the textbook answer (10% → 11%, α = 0.05, power 80%: 14,751 per group), and a simulation in the
+  tests confirms the promised power.
+- **Days are counted for the slower group.** With an uneven split the smaller group takes longest
+  to fill, so the plan waits for it.
+- **Round up to full weeks, at least 7 days.** People behave differently on weekends; a test that
+  stops on a Wednesday over-samples some weekdays.
+- **Relative change and percentage points side by side.** "+10%" on a 10% rate means 11%, not 20%;
+  the planner always shows both so the two can't be confused.
+- **A fixed-length plan, with the stopping rule written down.** Peeking every day and stopping at
+  the first good-looking result inflates false wins. Safe early stopping needs sequential testing,
+  which is on the roadmap.
+
+## Smallest improvement worth shipping
+
+Off by default (0%). When set, a significant win smaller than it reads "Not worth shipping". With
+a big enough sample, tiny changes become statistically real; whether they're worth the cost is a
+business question, so the user sets the bar before reading the result.

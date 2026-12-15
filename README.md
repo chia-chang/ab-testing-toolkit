@@ -21,21 +21,43 @@ Give it a table with one row per user and get back a report a product manager ca
 
 ## Web app
 
-Built for someone who has never run an A/B test. The page reads top to bottom: the answer
-first, then three checks in order (*Was the test fair? → Did it make a real difference? → How
-sure are we?*), then every metric old vs new. Confidence intervals, the Bayesian posterior and
-CUPED sit in a "Technical details" section for analysts.
+**Try it live:** https://ab-testing-toolkit-tqnrrrosz6h9xskazpknys.streamlit.app/
 
-Three ways in:
+Built for someone who has never run an A/B test. It covers both ends of a test:
 
-- **Demo experiments**: two real datasets and one simulation, ready to explore.
+**1 · Plan a test (before launch).** *How long should this test run?* Enter today's conversion
+rate, the smallest change worth detecting (as a relative % or in percentage points, with a
+live translation between the two), daily traffic and the split. The app answers with people per
+version and days to run, rounded up to full weeks, plus a table and curve showing how fast the
+requirement grows for smaller changes. In reverse, *I have a deadline* tells you the smallest
+change your traffic can detect in the days you have. The plan, including a stopping rule,
+downloads as a Markdown file.
+
+![Plan mode: how many people and days a test needs](docs/img/app_plan.png)
+
+**2 · Analyze results (after the test).** The page reads top to bottom: the answer first, then
+three checks in order (*Was the test fair? → Did it make a real difference? → How sure are
+we?*), then every metric old vs new. Confidence intervals, the Bayesian posterior and CUPED sit
+in a "Technical details" section for analysts. Ways to bring data in:
+
 - **Upload a CSV**: one row per user. The app guesses which column is the group, skips ID
-  columns, and understands `yes`/`no` and `TRUE`/`FALSE` as well as 0/1.
+  columns, and understands `yes`/`no` and `TRUE`/`FALSE` as well as 0/1. No file at hand? Load
+  one of the example files with one click.
 - **Upload totals**: a CSV where each row is a total (for example one row per day per version)
   is detected and added up automatically.
-- **Totals only**: many analytics tools only report "5,000 users, 450 converted" per version.
+- **Type in totals**: many analytics tools only report "5,000 users, 450 converted" per version.
   Type those four numbers in and get the same fairness check, significance test and
   Bayesian view (CUPED and bootstrap need per-user data, so they're skipped).
+
+Your own decision rules live under *Advanced settings*: the planned split (the fairness check
+compares against it), the significance level, metrics that must not get worse, and the
+**smallest improvement worth shipping**, so a real but trivial win reads "Not worth shipping".
+
+**3 · Examples.** Two real datasets and one simulation, ready to explore.
+
+Guard rails built into the page: if the split is broken, steps 2 and 3 are marked "for
+reference only" instead of sounding confident; every result reminds you to decide once, at the
+planned end date; and the page fades while it recalculates, so you never read a stale answer.
 
 ```bash
 pip install -e ".[app]"
@@ -171,6 +193,10 @@ The rules are checked in this order, and the first one that applies wins:
 | 4 | The main goal got significantly worse | ❌ Don't ship | Same question, opposite answer. |
 | 5 | Anything else | ➖ No clear winner | Without enough evidence, the honest answer is "we can't tell". |
 
+Optionally, set a **smallest improvement worth shipping** (say 2%). A significant win below it
+becomes ➖ "Not worth shipping": with enough users even a 0.1% change is "real", but not every
+real change is worth the cost of shipping and maintaining it.
+
 Two choices behind these rules matter most:
 
 - **One main goal, chosen before looking.** Checking ten metrics and shipping on whichever
@@ -190,6 +216,7 @@ More detail on every default: [design decisions](docs/design-decisions.md).
 | [`cuped.py`](src/abkit/cuped.py) | CUPED variance reduction with one or many covariates (numeric or categorical) |
 | [`bayes.py`](src/abkit/bayes.py) | Beta-Binomial and normal posteriors: probability of being better, credible interval, expected loss |
 | [`experiment.py`](src/abkit/experiment.py) | `analyze()`: validation, SRM, per-metric tests, robustness checks, and the decision rule |
+| [`planning.py`](src/abkit/planning.py) | Sample size for conversion rates and averages (any split, CUPED-aware), and the smallest detectable change for a given sample |
 | [`report.py`](src/abkit/report.py) | Plain-language Markdown report |
 | [`prep.py`](src/abkit/prep.py) | Clean-up for uploaded files: yes/no text to 1/0, group and ID column detection, totals detection and expansion |
 | [`datasets.py`](src/abkit/datasets.py) | Demo data loaders (downloaded on first use) and the CUPED simulation |
@@ -205,6 +232,8 @@ The test suite checks the methods against known answers and against their own pr
   The SRM check's false alarm rate is verified the same way.
 - **Power simulation**: a real 10% → 11% lift with 20,000 users per group is detected
   over 85% of the time, in line with theory.
+- **Planning**: sample sizes match the textbook values (10% → 11% needs 14,751 per group),
+  and a simulation confirms a test of that size really catches the lift about 80% of the time.
 - **CUPED**: removes exactly the expected share of noise (ρ²), stays unbiased across
   300 simulated experiments, and keeps the false positive rate at 5%.
 
@@ -218,9 +247,14 @@ pytest -q
 - [x] Cookie Cats demo
 - [x] Bayesian view: probability the treatment is better, and expected loss
 - [x] CUPED variance reduction, with a Hillstrom demo and a power simulation
+- [x] Interactive web app: upload a CSV or totals, get the report
+- [x] Deploy the web app publicly
+- [x] Plan mode: sample size, test duration, smallest detectable change, plan export
 - [ ] Sequential testing: check results every day without inflating false positives
-- [x] Interactive web app: upload a CSV, get the report
-- [ ] Deploy the web app publicly
+- [ ] More than two versions (A/B/n), with corrections for multiple comparisons
+- [ ] One-sided and non-inferiority tests ("at least not worse")
+- [ ] Plan mode for averages (revenue, time on site), not just conversion rates
+- [ ] Share a result as a PDF or a link
 - [ ] More demos (Criteo uplift)
 - [ ] A real A/B test on my own portfolio site, analysed with this tool
 

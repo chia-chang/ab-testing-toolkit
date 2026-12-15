@@ -60,6 +60,19 @@ section[data-testid="stSidebar"] { background: #ece8e1 !important; border-right:
 [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) { background: #1d1d1b; }
 [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) p { color: #faf8f5; }
 [data-testid="stSidebar"] [data-baseweb="radio"] > div:first-child { display: none; }
+[data-testid="stSidebar"] [class*="st-key-"], [data-testid="stSidebar"] [class*="st-key-"] .stRadio { width: 100%; }
+[data-testid="stButtonGroup"] button { border-radius: 999px !important; margin-right: 6px; border-color: #ddd7cd; background: #faf8f5; }
+[data-testid="stButtonGroup"] button[aria-checked="true"], [data-testid="stButtonGroup"] button[kind*="Active"] {
+  background: #1d1d1b !important; border-color: #1d1d1b !important; }
+[data-testid="stButtonGroup"] button[aria-checked="true"] p, [data-testid="stButtonGroup"] button[kind*="Active"] p { color: #faf8f5 !important; }
+/* Second-level choices (which example, which kind of data): quieter than the main mode. */
+.st-key-example [role="radiogroup"] label, .st-key-analyze_source [role="radiogroup"] label {
+  background: transparent; border: 1px solid #e3ded5; padding: 8px 12px; }
+.st-key-example [role="radiogroup"] label:has(input:checked),
+.st-key-analyze_source [role="radiogroup"] label:has(input:checked) { background: #e4ebdd; border-color: #c9d6bf; }
+.st-key-example [role="radiogroup"] label:has(input:checked) p,
+.st-key-analyze_source [role="radiogroup"] label:has(input:checked) p { color: #2f3f29; font-weight: 600; }
+.st-key-example p, .st-key-analyze_source p { font-size: .9rem; }
 [data-testid="stExpander"] details {
   background: #faf8f5; border: none; border-radius: 20px;
   box-shadow: 0 1px 2px rgba(40,30,10,.04), 0 10px 30px rgba(40,30,10,.06);
@@ -67,6 +80,9 @@ section[data-testid="stSidebar"] { background: #ece8e1 !important; border-right:
 [data-testid="stSidebar"] [data-testid="stExpander"] details { background: #f1eee8; box-shadow: none; }
 [data-testid="stExpander"] summary { padding: 14px 18px; font-weight: 600; }
 [data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"]) { border-radius: 24px; }
+
+/* While Streamlit reruns, fade out-of-date results so nobody screenshots a stale answer. */
+[data-stale="true"] { opacity: .25 !important; filter: grayscale(1); transition: opacity .1s; }
 
 /* ---------- results page ---------- */
 .ab { color: #1d1d1b; }
@@ -91,6 +107,7 @@ section[data-testid="stSidebar"] { background: #ece8e1 !important; border-right:
 .hero .stats { display: grid; grid-template-columns: repeat(3, auto); gap: 10px 26px; justify-content: end; }
 .hero .stats b { display: block; font-size: 1.7rem; font-weight: 600; }
 .hero .stats span { opacity: .85; font-size: .82rem; }
+.hero .stats small { display: block; opacity: .85; font-size: .78rem; margin-top: 2px; }
 .hero .blob { position: absolute; right: -70px; top: -80px; width: 280px; height: 280px; border-radius: 50%; background: rgba(255,255,255,.09); }
 .hero > div { position: relative; }
 
@@ -98,7 +115,10 @@ section[data-testid="stSidebar"] { background: #ece8e1 !important; border-right:
 .steps { display: grid; grid-template-columns: 1fr 28px 1fr 28px 1fr; align-items: stretch; }
 .arrow { display: grid; place-items: center; color: #b3ada4; font-size: 1.3rem; }
 .step { display: flex; flex-direction: column; gap: 10px; }
-.step.dim { opacity: .45; }
+.step.dim { opacity: .5; filter: grayscale(.8); }
+.step .unreliable { font-size: .75rem; font-weight: 700; color: #7f6326; background: #f3e8cf; border-radius: 8px; padding: 4px 8px; align-self: flex-start; }
+.note { display: flex; gap: 10px; align-items: flex-start; background: #f4f1ec; border-radius: 16px; padding: 12px 16px; margin-top: 12px; font-size: .88rem; color: #4a4741; line-height: 1.45; }
+.chip-sim { background: #f3e8cf; color: #7f6326; }
 .step .top { display: flex; align-items: center; justify-content: space-between; }
 .step .num { font-size: .72rem; letter-spacing: .08em; font-weight: 700; color: #8b867f; }
 .step .badge { width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center; font-weight: 700; font-size: .95rem; }
@@ -136,8 +156,18 @@ section[data-testid="stSidebar"] { background: #ece8e1 !important; border-right:
   .mrow { grid-template-columns: 1fr; gap: 12px; }
   .mrow .res { align-items: flex-start; }
 }
+@media (max-width: 560px) {
+  .hero { padding: 24px 20px; min-height: 0; }
+  .hero h2 { font-size: 1.9rem; }
+  .hero .chip { white-space: normal; display: inline-block; line-height: 1.35; }
+  .hero .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+  .hero .stats b { font-size: 1.3rem; }
+  .hero .stats span, .hero .stats small { overflow-wrap: anywhere; }
+}
 </style>
 """
+
+UNRELIABLE = '<div class="unreliable">For reference only · fix the split first</div>'
 
 HEADLINES = {
     Decision.SHIP: ("Ship the new version.", "✓", GOOD),
@@ -167,6 +197,13 @@ def lift(r: MetricResult) -> str:
     return "–" if r.relative_lift != r.relative_lift else f"{r.relative_lift:+.1%}"
 
 
+def abs_change(r: MetricResult) -> str:
+    """Absolute change, so a relative lift isn't misread as percentage points."""
+    d = r.treatment_mean - r.control_mean
+    text = f"{d * 100:+.2f} pp" if r.is_rate else f"{d:+,.3g}"
+    return f"<small>{text} absolute</small>"
+
+
 def status_of(r: MetricResult) -> tuple[str, str, tuple[str, str, str]]:
     """(icon, word, colours) for one metric result."""
     if not r.is_significant:
@@ -176,8 +213,9 @@ def status_of(r: MetricResult) -> tuple[str, str, tuple[str, str, str]]:
     return "▼", "Really worse", BAD
 
 
-def header(title: str, subtitle: str) -> str:
-    return f'<div class="ab ab-head"><h1>{html.escape(title)}</h1><p>{md_bold(subtitle)}</p></div>'
+def header(title: str, subtitle: str, chip: str | None = None) -> str:
+    tag = f'<span class="ab-pill chip-sim" style="margin-bottom:10px">{html.escape(chip)}</span>' if chip else ""
+    return f'<div class="ab ab-head">{tag}<h1>{html.escape(title)}</h1><p>{md_bold(subtitle)}</p></div>'
 
 
 # ------------------------------------------------------------------- the answer
@@ -192,6 +230,10 @@ def _hero(res: ExperimentResult, labels: dict, old: str, new: str) -> str:
                "something broke. Don't trust the numbers below until that's fixed.")
     elif harmed:
         why = f"It hurt “{html.escape(labels[harmed[0]])}”, which must not get worse."
+    elif res.too_small_to_matter:
+        headline, icon, strong = "Not worth shipping.", "➖", NEUTRAL[0]
+        why = (f"The new version really is better on “{pl}”, but only by {lift(p)}, "
+               f"less than the {res.min_relative_lift:.1%} you said is worth the effort.")
     elif not p.is_significant:
         why = f"The two versions look about the same on “{pl}”. The small gap could just be luck."
     elif p.diff > 0:
@@ -210,9 +252,11 @@ def _hero(res: ExperimentResult, labels: dict, old: str, new: str) -> str:
       <div class="stats">
         <div><b>{fmt(p, p.control_mean)}</b><span>{html.escape(old)}</span></div>
         <div><b>{fmt(p, p.treatment_mean)}</b><span>{html.escape(new)}</span></div>
-        <div><b>{lift(p)}</b><span>change</span></div>
+        <div><b>{lift(p)}</b><span>relative change</span>{abs_change(p)}</div>
       </div>
-    </div>"""
+    </div>
+    <div class="note">⏱️<div><b>Decide once, at the planned end date.</b> Checking every day and
+      stopping as soon as it looks significant makes false wins far more likely.</div></div>"""
 
 
 # ------------------------------------------------------------- the three checks
@@ -235,10 +279,10 @@ def _step1(res: ExperimentResult) -> str:
     return f"""
     <div class="ab-card step">
       <div class="top"><span class="num">STEP 1</span>{_badge(icon, colours)}</div>
-      <h3>Was the test fair?</h3>
+      <h3>Was the test fair? <span style="color:#8b867f;font-weight:500;font-size:.85rem">(SRM check)</span></h3>
       <div class="ans">{ans}</div>
       <div class="txt">{txt}</div>
-      <div class="foot">Split: {a:.1%} old / {b:.1%} new</div>
+      <div class="foot">Split: {a:.1%} old / {b:.1%} new (planned {s.expected_ratios[0]:.0%} / {s.expected_ratios[1]:.0%})</div>
     </div>"""
 
 
@@ -250,7 +294,10 @@ def _step2(res: ExperimentResult, labels: dict, dim: bool) -> str:
     lo, hi = p.relative_ci
     span = max(abs(lo), abs(hi), abs(p.relative_lift)) * 1.25 or 0.01
     pos = lambda x: 50 + 48 * x / span  # noqa: E731
-    if p.is_significant:
+    if dim:
+        ans = "Can't say"
+        txt = "The split is broken, so this comparison may be biased."
+    elif p.is_significant:
         ans = "Yes"
         txt = (f"“{pl}” {'went up' if p.diff > 0 else 'dropped'} by "
                f"{abs(p.relative_lift):.1%}. A gap this big is very unlikely to be luck.")
@@ -260,6 +307,7 @@ def _step2(res: ExperimentResult, labels: dict, dim: bool) -> str:
     return f"""
     <div class="ab-card step{' dim' if dim else ''}">
       <div class="top"><span class="num">STEP 2</span>{_badge(icon, colours)}</div>
+      {UNRELIABLE if dim else ""}
       <h3>Did it make a real difference?</h3>
       <div class="ans">{ans} <span style="font-size:1rem;color:#8b867f;font-weight:500">({lift(p)})</span></div>
       <div class="txt">{txt}</div>
@@ -270,7 +318,7 @@ def _step2(res: ExperimentResult, labels: dict, dim: bool) -> str:
         <div class="zl" style="left:{pos(0):.1f}%">no change</div>
         <div class="dot" style="left:{pos(p.relative_lift):.1f}%;background:{strong}"></div>
       </div>
-      <div class="foot">Likely true change: <b style="color:#1d1d1b">{lo:+.1%} to {hi:+.1%}</b>.
+      <div class="foot">Likely true change ({1 - p.alpha:.0%} range): <b style="color:#1d1d1b">{lo:+.1%} to {hi:+.1%}</b>.
         If the shaded range doesn't touch “no change”, the difference is real.</div>
     </div>"""
 
@@ -291,11 +339,15 @@ def _step3(res: ExperimentResult, labels: dict, dim: bool) -> str:
     strong, _, _ = colours
     icon = "✓" if colours is GOOD else "▼" if colours is BAD else "–"
     sure = "Very sure" if val >= 0.95 else "Fairly sure" if val >= 0.8 else "Not sure"
+    if dim:
+        sure, colours, icon = "Can't say", NEUTRAL, "–"
+        strong = NEUTRAL[0]
     ring = (f'<div class="ring" style="background:conic-gradient({strong} {360 * max(val, .02):.0f}deg, '
             f'#eee9e2 0)"><div class="v">{pct(val)}</div></div>')
     return f"""
     <div class="ab-card step{' dim' if dim else ''}">
       <div class="top"><span class="num">STEP 3</span>{_badge(icon, colours)}</div>
+      {UNRELIABLE if dim else ""}
       <h3>How sure are we?</h3>
       <div class="ans">{sure}</div>
       <div style="display:flex;gap:16px;align-items:center">{ring}
@@ -328,6 +380,29 @@ def _metric_rows(res: ExperimentResult, labels: dict, order: list[str], old: str
     return f'<div class="mlist">{"".join(rows)}</div>'
 
 
+def _cuped_note(res: ExperimentResult, labels: dict) -> str:
+    if not res.cuped or res.primary not in res.cuped:
+        return ""
+    cr = res.cuped[res.primary]
+    return (f'<div class="note">🔧<div><b>Sharpened with pre-test data (CUPED).</b> Part of the '
+            f'difference between people was predictable before the test (e.g. heavy buyers stay heavy '
+            f'buyers). Removing it cut the noise in \u201c{html.escape(labels[res.primary])}\u201d by '
+            f'{cr.variance_reduction:.0%}, worth about {cr.sample_size_multiplier:.1f}x the people.</div></div>')
+
+
+def plan_answer(title: str, text: str, tone: tuple[str, str, str],
+                stats: list[tuple[str, str]] | None = None) -> str:
+    strong = tone[0]
+    stats_html = "".join(f"<div><b>{v}</b><span>{html.escape(k)}</span></div>" for v, k in (stats or []))
+    return f"""
+    <div class="ab"><div class="ab-card hero" style="background:linear-gradient(135deg, {strong}ee 0%, {strong} 100%)">
+      <div class="blob"></div>
+      <div><span class="ab-pill chip">The plan</span><h2 style="font-size:2.1rem">{html.escape(title)}</h2>
+        <div class="q">{html.escape(text)}</div></div>
+      <div class="stats">{stats_html}</div>
+    </div></div>"""
+
+
 def results(res: ExperimentResult, labels: dict, old: str, new: str) -> str:
     order = [res.primary, *[m for m in res.metrics if m != res.primary]]
     dim = res.srm.is_mismatch
@@ -345,7 +420,9 @@ def results(res: ExperimentResult, labels: dict, old: str, new: str) -> str:
 
       <div class="ab-section">Every metric, old vs new</div>
       <div class="ab-section-sub">The new bar is green when it's really better, red when it's really
-        worse, and gray when the gap could just be luck.</div>
+        worse, and gray when the gap could just be luck. Only the main goal decides: with several
+        metrics, one can look different by luck alone.</div>
       {_metric_rows(res, labels, order, old, new)}
+      {_cuped_note(res, labels)}
       <div style="height:26px"></div>
     </div>"""
