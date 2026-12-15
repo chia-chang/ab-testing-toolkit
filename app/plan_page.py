@@ -11,6 +11,7 @@ import streamlit as st
 from abkit.planning import detectable_lift, sample_size_proportion
 
 import app_ui
+from widgets import pills
 from app_ui import GOOD, NEUTRAL, WARN
 
 ALPHAS = {0.01: "Strict · 0.01", 0.05: "Standard · 0.05", 0.10: "Lenient · 0.10"}
@@ -34,10 +35,8 @@ def render_plan() -> None:
         "small usually ends in “no clear winner”, even when the change works.",
     ))
 
-    goal = st.segmented_control(
-        "What do you want to know?", ["How many people and days do I need?", "I have a deadline"],
-        default="How many people and days do I need?", key="plan_goal",
-    ) or "How many people and days do I need?"
+    goal = pills(st, "What do you want to know?", ["How many people and days do I need?", "I have a deadline"],
+                 key="plan_goal", default="How many people and days do I need?")
     deadline_mode = goal == "I have a deadline"
 
     with st.container(border=True, key="card_plan"):
@@ -98,10 +97,9 @@ def render_plan() -> None:
                                       value=100, step=5, key="plan_traffic") / 100
             share = o1.number_input("Share of test users on the new version (%)", min_value=1,
                                     max_value=99, value=50, step=5, key="plan_share") / 100
-            alpha = o2.segmented_control("Significance level α (smaller = stricter)", list(ALPHAS),
-                                         default=0.05, format_func=ALPHAS.get, key="plan_alpha") or 0.05
-            power = o2.segmented_control("Power", [0.8, 0.9], default=0.8,
-                                         format_func=lambda x: f"{x:.0%}", key="plan_power") or 0.8
+            alpha = pills(o2, "Significance level α (smaller = stricter)", list(ALPHAS), key="plan_alpha",
+                          default=0.05, format_func=ALPHAS.get)
+            power = pills(o2, "Power", [0.8, 0.9], key="plan_power", default=0.8, format_func=lambda x: f"{x:.0%}")
             o2.caption(f"If the change really works, a {power:.0%} chance the test catches it.")
             min_days = o3.number_input("Minimum run (days)", min_value=1, value=7, key="plan_min_days")
             full_weeks = o3.checkbox("Round up to full weeks", value=True, key="plan_weeks",

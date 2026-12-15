@@ -90,6 +90,14 @@ section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [da
 [class*="st-key-go_"] button { background: #1d1d1b; border-color: #1d1d1b; border-radius: 999px; }
 [class*="st-key-go_"] button p { color: #faf8f5; font-weight: 600; }
 [class*="st-key-go_"] button:hover { background: #3a3935; border-color: #3a3935; }
+/* The whole home card is clickable, not just its button ("stretched link"). */
+[class*="st-key-card_land_"] { position: relative; cursor: pointer; transition: transform .15s ease, box-shadow .15s ease; }
+[class*="st-key-card_land_"]:hover { transform: translateY(-3px); box-shadow: 0 2px 4px rgba(40,30,10,.05), 0 16px 36px rgba(40,30,10,.10); }
+[class*="st-key-card_land_"] [data-testid="stElementContainer"], [class*="st-key-go_"], [class*="st-key-go_"] div { position: static !important; }
+[class*="st-key-go_"] button::after { content: ""; position: absolute; inset: 0; border-radius: 28px; }
+/* Tabs and pills: obvious hover, bigger hit area. */
+[data-testid="stButtonGroup"] button { cursor: pointer; min-height: 38px; padding-left: 16px !important; padding-right: 16px !important; }
+[data-testid="stButtonGroup"] button:hover { background: #efebe4; border-color: #cfc8bc; }
 
 /* Plan page: the inputs read as one sentence. */
 .fill-title { font-size: 1.1rem; font-weight: 600; margin-bottom: 4px; }
@@ -116,7 +124,7 @@ section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [da
 [data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"]) { border-radius: 24px; }
 
 /* While Streamlit reruns, fade out-of-date results so nobody screenshots a stale answer. */
-[data-stale="true"] { opacity: .25 !important; filter: grayscale(1); transition: opacity .1s; }
+[data-stale="true"] { opacity: .45 !important; filter: grayscale(1); transition: opacity .1s; }
 
 /* ---------- results page ---------- */
 .ab { color: #1d1d1b; }

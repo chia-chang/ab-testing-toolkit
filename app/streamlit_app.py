@@ -32,6 +32,7 @@ from abkit.prep import (
 import app_ui
 from plan_page import ALPHAS, render_plan
 from technical import render_technical
+from widgets import pills
 
 st.set_page_config(page_title="abkit · A/B test planner & analyzer", page_icon=":material/science:", layout="wide")
 
@@ -175,9 +176,6 @@ NAV = {HOME: ":material/home: Home", PLAN: ":material/event_note: Plan a test",
        ANALYZE: ":material/insights: Analyze results", EXAMPLES: ":material/auto_awesome: Examples"}
 EXAMPLE_TABS = {"cookie": ":material/sports_esports: Mobile game", "hillstrom": ":material/mail: Marketing email",
                 "shop": ":material/shopping_bag: Checkout (simulated)"}
-st.session_state.setdefault("mode", HOME)
-st.session_state.setdefault("example", "cookie")
-st.session_state.setdefault("analyze_source", UPLOAD)
 
 
 def go(m: str) -> None:
@@ -186,8 +184,8 @@ def go(m: str) -> None:
 
 brand, nav = st.columns([1, 2.4], vertical_alignment="center")
 brand.html('<div class="brand"><span class="brand-mark ms">science</span>abkit<span class="brand-sub">A/B tests, explained</span></div>')
-mode = nav.segmented_control("Go to", list(NAV), key="mode", format_func=NAV.get,
-                             label_visibility="collapsed") or HOME
+mode = pills(nav, "Go to", list(NAV), key="mode", default=HOME, format_func=NAV.get,
+             label_visibility="collapsed")
 
 if mode == HOME:
     st.html(app_ui.header(
@@ -218,13 +216,13 @@ if mode == ANALYZE:
         "Analyze your results",
         "Your data stays in this session and isn't stored anywhere.",
     ))
-    source = st.segmented_control(
-        "How do you have your results?", [UPLOAD, TOTALS], key="analyze_source",
+    source = pills(
+        st, "How do you have your results?", [UPLOAD, TOTALS], key="analyze_source", default=UPLOAD,
         format_func={UPLOAD: ":material/upload_file: A CSV file", TOTALS: ":material/calculate: Just the totals (4 numbers)"}.get,
-    ) or UPLOAD
+    )
 else:
-    source = st.segmented_control("Pick an example", list(PRESETS), key="example",
-                                  format_func=EXAMPLE_TABS.get, label_visibility="collapsed") or "cookie"
+    source = pills(st, "Pick an example", list(PRESETS), key="example", default="cookie",
+                   format_func=EXAMPLE_TABS.get, label_visibility="collapsed")
 
 preset: dict = dict(PRESETS.get(source, {}))
 fixed_columns = source in PRESETS  # column choices hidden: they're part of the dataset
@@ -406,10 +404,8 @@ with st.expander("Decision rules (optional, sensible defaults are already set)")
         help="Relative change. A real but tiny win below this reads 'Not worth shipping'. 0 = any real win.",
         key="min_lift",
     ) / 100
-    alpha = rr.segmented_control(
-        "Significance level α (smaller = stricter)", list(ALPHAS), default=0.05,
-        format_func=ALPHAS.get, key="alpha",
-    ) or 0.05
+    alpha = pills(rr, "Significance level α (smaller = stricter)", list(ALPHAS), key="alpha", default=0.05,
+                  format_func=ALPHAS.get)
     guardrails = rr.multiselect(
         "Must not get worse", [m for m in metric_names if m != primary],
         default=[g for g in preset.get("guardrails", []) if g in metric_names and g != primary],
