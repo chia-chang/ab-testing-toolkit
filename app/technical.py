@@ -63,7 +63,7 @@ def effect_chart(res: ExperimentResult) -> go.Figure:
 
 
 def render_technical(res: ExperimentResult, data: pd.DataFrame) -> None:
-    with st.expander("🔬 Technical details (for analysts)"):
+    with st.expander("Technical details (for analysts)"):
         st.caption("Confidence intervals, p-values, the Bayesian posterior and CUPED.")
 
         st.markdown(f"**Relative change with {ci_label(res)}s**")
@@ -73,7 +73,8 @@ def render_technical(res: ExperimentResult, data: pd.DataFrame) -> None:
 
 
 
-        tabs = st.tabs(["📄 Plain-language report", "🎲 Bayesian view", "🔧 CUPED", "🗂 Data & numbers"])
+        tabs = st.tabs([":material/article: Plain-language report", ":material/casino: Bayesian view",
+                        ":material/tune: CUPED", ":material/table_chart: Data & numbers"])
 
         with tabs[0]:
             report = res.to_markdown()

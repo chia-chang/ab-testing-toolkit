@@ -68,18 +68,37 @@ section[data-testid="stSidebar"] { background: #ece8e1 !important; border-right:
 [data-testid="stButtonGroup"] button[aria-checked="true"] p, [data-testid="stButtonGroup"] button[kind*="Active"] p { color: #faf8f5 !important; }
 /* No sidebar: navigation lives at the top of the page. */
 section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stExpandSidebarButton"] { display: none !important; }
-.brand { font-weight: 700; font-size: 1.05rem; letter-spacing: -.01em; color: #1d1d1b; padding-top: 6px; }
-.brand span { color: #8b867f; font-weight: 500; font-size: .85rem; margin-left: 6px; }
-.land { padding: 6px 4px 2px; }
-.land-icon { width: 52px; height: 52px; border-radius: 16px; background: #ece8e1; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; }
-.land-when { margin-top: 18px; font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: #8b867f; font-weight: 600; }
-.land h3 { font-size: 1.35rem; font-weight: 600; margin: 4px 0 6px; }
-.land p { color: #6f6a62; font-size: .95rem; line-height: 1.5; min-height: 4.4em; margin: 0; }
-[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .land) { background: #faf8f5; border: none !important;
-  box-shadow: 0 1px 2px rgba(40,30,10,.04), 0 10px 30px rgba(40,30,10,.06); border-radius: 28px; padding: 22px; }
+.ms { font-family: 'Material Symbols Rounded' !important; font-weight: normal; font-style: normal; line-height: 1;
+  letter-spacing: normal; text-transform: none; white-space: nowrap; direction: ltr; -webkit-font-smoothing: antialiased;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; font-size: 1.25em; }
+.brand { font-weight: 700; font-size: 1.1rem; letter-spacing: -.01em; color: #1d1d1b; display: flex; align-items: center; gap: 8px; }
+.brand-mark { width: 32px; height: 32px; border-radius: 11px; background: #e4ebdd; color: #4a6141; display: inline-flex;
+  align-items: center; justify-content: center; font-size: 1.15rem; }
+.brand-sub { color: #8b867f; font-weight: 500; font-size: .85rem; }
+
+/* One card style everywhere: white, rounded, soft shadow, no hairline border. */
+[class*="st-key-card"] { background: #faf8f5; border: none !important; border-radius: 28px !important;
+  box-shadow: 0 1px 2px rgba(40,30,10,.04), 0 10px 30px rgba(40,30,10,.06); padding: 26px 28px !important; }
+.block-container { max-width: 980px !important; }
+.element-container:has(.plan-page) { display: none; }
+
+.land { padding: 0 2px; }
+.land-icon { width: 54px; height: 54px; border-radius: 18px; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; }
+.land-when { margin-top: 20px; font-size: .72rem; letter-spacing: .07em; text-transform: uppercase; color: #8b867f; font-weight: 600; }
+.land h3 { font-size: 1.3rem; font-weight: 600; margin: 4px 0 6px; }
+.land p { color: #6f6a62; font-size: .94rem; line-height: 1.5; min-height: 4.4em; margin: 0 0 6px; }
 [class*="st-key-go_"] button { background: #1d1d1b; border-color: #1d1d1b; border-radius: 999px; }
 [class*="st-key-go_"] button p { color: #faf8f5; font-weight: 600; }
 [class*="st-key-go_"] button:hover { background: #3a3935; border-color: #3a3935; }
+
+/* Plan page: the inputs read as one sentence. */
+.fill-title { font-size: 1.1rem; font-weight: 600; margin-bottom: 4px; }
+.fill { font-size: 1.12rem; color: #1d1d1b; line-height: 1.4; }
+.fill-hint { color: #9a948b; font-size: .92rem; }
+.fill-note { color: #6f6a62; font-size: .9rem; background: #f1eee8; border-radius: 14px; padding: 10px 14px; margin-top: 6px; }
+.st-key-card_plan [data-testid="stNumberInputStepDown"], .st-key-card_plan [data-testid="stNumberInputStepUp"] { display: none; }
+.st-key-card_plan input { font-size: 1.05rem; font-weight: 600; text-align: center; }
+
 /* Second-level choices (which example, which kind of data): quieter than the main mode. */
 .st-key-example [role="radiogroup"] label, .st-key-analyze_source [role="radiogroup"] label {
   background: transparent; border: 1px solid #e3ded5; padding: 8px 12px; }
@@ -115,11 +134,11 @@ section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [da
 .ab-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
 
 /* answer */
-.hero { display: grid; grid-template-columns: 1.5fr 1fr; gap: 24px; align-items: end; color: #fff; padding: 32px 36px; min-height: 230px; }
+.hero { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; align-items: end; color: #fff; padding: 32px 36px; min-height: 230px; }
 .hero h2 { font-size: 2.6rem; line-height: 1.05; font-weight: 600; letter-spacing: -.02em; margin: 14px 0 10px; }
 .hero .q { opacity: .92; font-size: 1rem; line-height: 1.5; max-width: 32rem; }
 .hero .chip { background: rgba(255,255,255,.22); color: #fff; }
-.hero .stats { display: grid; grid-template-columns: repeat(3, auto); gap: 10px 26px; justify-content: end; }
+.hero .stats { display: grid; grid-template-columns: repeat(3, auto); gap: 10px 20px; justify-content: end; }
 .hero .stats b { display: block; font-size: 1.7rem; font-weight: 600; }
 .hero .stats span { opacity: .85; font-size: .82rem; }
 .hero .stats small { display: block; opacity: .85; font-size: .78rem; margin-top: 2px; }
@@ -132,7 +151,8 @@ section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [da
 .step { display: flex; flex-direction: column; gap: 10px; }
 .step.dim { opacity: .5; filter: grayscale(.8); }
 .step .unreliable { font-size: .75rem; font-weight: 700; color: #7f6326; background: #f3e8cf; border-radius: 8px; padding: 4px 8px; align-self: flex-start; }
-.note { display: flex; gap: 10px; align-items: flex-start; background: #f4f1ec; border-radius: 16px; padding: 12px 16px; margin-top: 12px; font-size: .88rem; color: #4a4741; line-height: 1.45; }
+.note { display: flex; gap: 10px; align-items: flex-start; padding: 14px 4px 0; font-size: .88rem; color: #5d5952; line-height: 1.45; }
+.note .ms { color: #8b867f; margin-top: 1px; }
 .chip-sim { background: #f3e8cf; color: #7f6326; }
 .step .top { display: flex; align-items: center; justify-content: space-between; }
 .step .num { font-size: .72rem; letter-spacing: .08em; font-weight: 700; color: #8b867f; }
@@ -170,6 +190,14 @@ section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [da
   .arrow { transform: rotate(90deg); height: 18px; }
   .mrow { grid-template-columns: 1fr; gap: 12px; }
   .mrow .res { align-items: flex-start; }
+}
+@media (max-width: 640px) {
+  /* Keep the plan sentence flowing like text instead of one blank per line. */
+  .st-key-card_plan [data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: wrap !important; gap: 6px 8px !important; align-items: center; }
+  .st-key-card_plan [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { width: auto !important; flex: 0 1 auto !important; min-width: 0 !important; }
+  .st-key-card_plan [data-testid="stNumberInput"] { width: 96px; }
+  .st-key-card_plan [data-testid="stSelectbox"] { width: 170px; }
+  .st-key-card_plan { padding: 22px 20px !important; }
 }
 @media (max-width: 560px) {
   .hero { padding: 24px 20px; min-height: 0; }
@@ -270,7 +298,7 @@ def _hero(res: ExperimentResult, labels: dict, old: str, new: str) -> str:
         <div><b>{lift(p)}</b><span>relative change</span>{abs_change(p)}</div>
       </div>
     </div>
-    <div class="note">⏱️<div><b>Decide once, at the planned end date.</b> Checking every day and
+    <div class="note"><span class="ms">schedule</span><div><b>Decide once, at the planned end date.</b> Checking every day and
       stopping as soon as it looks significant makes false wins far more likely.</div></div>"""
 
 
@@ -399,7 +427,7 @@ def _cuped_note(res: ExperimentResult, labels: dict) -> str:
     if not res.cuped or res.primary not in res.cuped:
         return ""
     cr = res.cuped[res.primary]
-    return (f'<div class="note">🔧<div><b>Sharpened with pre-test data (CUPED).</b> Part of the '
+    return (f'<div class="note"><span class="ms">tune</span><div><b>Sharpened with pre-test data (CUPED).</b> Part of the '
             f'difference between people was predictable before the test (e.g. heavy buyers stay heavy '
             f'buyers). Removing it cut the noise in \u201c{html.escape(labels[res.primary])}\u201d by '
             f'{cr.variance_reduction:.0%}, worth about {cr.sample_size_multiplier:.1f}x the people.</div></div>')
@@ -446,10 +474,18 @@ def metric_details(res: ExperimentResult, labels: dict, old: str, new: str) -> s
     </div>"""
 
 
-def landing_card(icon: str, title: str, text: str, when: str) -> str:
+TONES = {  # soft background + ink for each part of the app
+    "Plan": ("#e4ebdd", "#4a6141"),
+    "Analyze": ("#efe4d4", "#7a5b3a"),
+    "Examples": ("#f4e1dd", "#8a453d"),
+}
+
+
+def landing_card(icon: str, title: str, text: str, when: str, tone: tuple[str, str]) -> str:
+    bg, ink = tone
     return f"""
     <div class="ab land">
-      <div class="land-icon">{icon}</div>
+      <div class="land-icon" style="background:{bg};color:{ink}"><span class="ms">{icon}</span></div>
       <div class="land-when">{html.escape(when)}</div>
       <h3>{html.escape(title)}</h3>
       <p>{html.escape(text)}</p>

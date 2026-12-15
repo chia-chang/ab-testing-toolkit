@@ -33,7 +33,7 @@ import app_ui
 from plan_page import ALPHAS, render_plan
 from technical import render_technical
 
-st.set_page_config(page_title="abkit · A/B test planner & analyzer", page_icon="🧪", layout="wide")
+st.set_page_config(page_title="abkit · A/B test planner & analyzer", page_icon=":material/science:", layout="wide")
 
 # --------------------------------------------------------------------------- data
 
@@ -171,8 +171,10 @@ def reset_totals() -> None:
 st.html(app_ui.CSS)
 
 HOME = "Home"
-NAV = {HOME: "🏠 Home", PLAN: "📐 Plan a test", ANALYZE: "📊 Analyze results", EXAMPLES: "✨ Examples"}
-EXAMPLE_TABS = {"cookie": "🎮 Mobile game", "hillstrom": "✉️ Marketing email", "shop": "🛒 Checkout (simulated)"}
+NAV = {HOME: ":material/home: Home", PLAN: ":material/event_note: Plan a test",
+       ANALYZE: ":material/insights: Analyze results", EXAMPLES: ":material/auto_awesome: Examples"}
+EXAMPLE_TABS = {"cookie": ":material/sports_esports: Mobile game", "hillstrom": ":material/mail: Marketing email",
+                "shop": ":material/shopping_bag: Checkout (simulated)"}
 st.session_state.setdefault("mode", HOME)
 st.session_state.setdefault("example", "cookie")
 st.session_state.setdefault("analyze_source", UPLOAD)
@@ -183,7 +185,7 @@ def go(m: str) -> None:
 
 
 brand, nav = st.columns([1, 2.4], vertical_alignment="center")
-brand.html('<div class="brand">🧪 abkit<span>A/B tests, explained</span></div>')
+brand.html('<div class="brand"><span class="brand-mark ms">science</span>abkit<span class="brand-sub">A/B tests, explained</span></div>')
 mode = nav.segmented_control("Go to", list(NAV), key="mode", format_func=NAV.get,
                              label_visibility="collapsed") or HOME
 
@@ -194,16 +196,16 @@ if mode == HOME:
         "better. Pick where you are:",
     ))
     cards = [
-        (PLAN, "📐", "Plan a test", "Find out how many people and how many days you need, before you launch.",
+        (PLAN, "event_note", "Plan a test", "Find out how many people and how many days you need, before you launch.",
          "Before the test"),
-        (ANALYZE, "📊", "Analyze my results", "Upload a file or type in four numbers. Get a plain answer: "
+        (ANALYZE, "insights", "Analyze my results", "Upload a file or type in four numbers. Get a plain answer: "
          "ship it or not, and why.", "After the test"),
-        (EXAMPLES, "✨", "See an example", "Explore finished analyses of real tests, like a mobile game "
+        (EXAMPLES, "auto_awesome", "See an example", "Explore finished analyses of real tests, like a mobile game "
          "and a marketing email.", "Just curious"),
     ]
     for col, (m, icon, title, text, when) in zip(st.columns(3), cards):
-        with col.container(border=True):
-            st.html(app_ui.landing_card(icon, title, text, when))
+        with col.container(border=True, key=f"card_land_{m}"):
+            st.html(app_ui.landing_card(icon, title, text, when, app_ui.TONES[m]))
             st.button("Start →", key=f"go_{m}", on_click=go, args=(m,), width="stretch")
     st.stop()
 
@@ -218,7 +220,7 @@ if mode == ANALYZE:
     ))
     source = st.segmented_control(
         "How do you have your results?", [UPLOAD, TOTALS], key="analyze_source",
-        format_func={UPLOAD: "📄 A CSV file", TOTALS: "🔢 Just the totals (4 numbers)"}.get,
+        format_func={UPLOAD: ":material/upload_file: A CSV file", TOTALS: ":material/calculate: Just the totals (4 numbers)"}.get,
     ) or UPLOAD
 else:
     source = st.segmented_control("Pick an example", list(PRESETS), key="example",
@@ -236,7 +238,7 @@ if source in PRESETS:
 if source == TOTALS:
     for k, v in TOTALS_DEFAULTS.items():
         st.session_state.setdefault(k, v)
-    with st.container(border=True):
+    with st.container(border=True, key="card_1"):
         st.caption("If your tool only shows how many people saw each version and how many of them "
                    "converted, type those numbers in.")
         st.markdown("##### ① What did you measure?")
@@ -287,7 +289,7 @@ if source == TOTALS:
 # ------------------------------------------------------------- upload: guided setup
 
 if source == UPLOAD:
-    with st.container(border=True):
+    with st.container(border=True, key="card_2"):
         st.markdown("##### ① Upload your data")
         st.caption("A CSV where one column says which version each row belongs to. "
                    "No file at hand? Load an example to see how it works.")
@@ -313,7 +315,7 @@ if source == UPLOAD:
     else:
         st.stop()
     df = tidy_upload(raw)
-    core = st.container(border=True)
+    core = st.container(border=True, key="card_3")
     core.markdown("##### ② Check what the app found")
     cols = list(df.columns)
     with core:
@@ -397,7 +399,7 @@ if fixed_columns:
 cols = list(df.columns)
 metrics = {m: (preset.get("metrics", {}).get(m) or guess_kind(df[m].astype(float))) for m in metric_names}
 
-with st.expander("⚙️ Decision rules (optional, sensible defaults are already set)"):
+with st.expander("Decision rules (optional, sensible defaults are already set)"):
     rl, rr = st.columns(2)
     min_lift = rl.number_input(
         "Smallest improvement worth shipping (%)", min_value=0.0, max_value=100.0, value=0.0, step=0.5,
@@ -467,6 +469,6 @@ except (ValueError, KeyError) as e:
 if source not in PRESETS:
     st.markdown("##### ③ Your results")
 st.html(app_ui.results(res, labels, old_name, new_name))
-with st.expander(f"📋 Every metric, old vs new ({len(res.metrics)})"):
+with st.expander(f"Every metric, old vs new ({len(res.metrics)})"):
     st.html(app_ui.metric_details(res, labels, old_name, new_name))
 render_technical(res, data)

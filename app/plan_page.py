@@ -27,9 +27,10 @@ def _recommended(stat_days: int, min_days: int, full_weeks: bool) -> int:
 
 
 def render_plan() -> None:
+    st.html('<div class="plan-page"></div>')
     st.html(app_ui.header(
         "How long should this test run?",
-        "Answer three questions and get the number of people and days you need. A test that's too "
+        "Fill in the blanks and get the number of people and days you need. A test that's too "
         "small usually ends in “no clear winner”, even when the change works.",
     ))
 
@@ -39,34 +40,57 @@ def render_plan() -> None:
     ) or "How many people and days do I need?"
     deadline_mode = goal == "I have a deadline"
 
-    with st.container(border=True):
-        c1, c2, c3 = st.columns(3)
-        baseline_pct = c1.number_input("① Conversion rate today (%)", min_value=0.01, max_value=99.99,
-                                       value=10.0, step=0.5, key="plan_base",
-                                       help="Out of every 100 people, how many do the thing you care about?")
+    with st.container(border=True, key="card_plan"):
+        st.html('<div class="ab fill-title">Tell us about your test</div>')
+
+        def words(col, text: str) -> None:
+            col.html(f'<div class="ab fill">{text}</div>')
+
+        # Line 1: today's rate.
+        r1 = st.columns([1.25, 1, 2.6], vertical_alignment="center")
+        words(r1[0], "Today, about")
+        baseline_pct = r1[1].number_input("Conversion rate today (%)", min_value=0.01, max_value=99.99,
+                                          value=10.0, step=0.5, key="plan_base", label_visibility="collapsed")
+        words(r1[2], "% of people convert <span class='fill-hint'>(sign up, buy, click…)</span>")
         baseline = baseline_pct / 100
 
+        # Line 2: the change worth catching, or the days available.
         if not deadline_mode:
-            kind = c2.segmented_control("② Smallest change worth catching", ["Relative %", "Percentage points"],
-                                        default="Relative %", key="plan_kind") or "Relative %"
-            if kind == "Relative %":
-                rel = c2.number_input("Relative change (%)", min_value=0.1, value=10.0, step=1.0,
-                                      key="plan_rel", label_visibility="collapsed") / 100
+            r2 = st.columns([1.25, 1, 1.25, 1.35], vertical_alignment="center")
+            words(r2[0], "I want to catch")
+            kind = r2[2].selectbox("Unit", ["% relative", "percentage points"], key="plan_kind",
+                                   label_visibility="collapsed")
+            if kind == "% relative":
+                rel = r2[1].number_input("Relative change (%)", min_value=0.1, value=10.0, step=1.0,
+                                         key="plan_rel", label_visibility="collapsed") / 100
                 target = baseline * (1 + rel)
             else:
-                pp = c2.number_input("Change in percentage points", min_value=0.01, value=1.0, step=0.1,
-                                     key="plan_pp", label_visibility="collapsed") / 100
+                pp = r2[1].number_input("Change in percentage points", min_value=0.01, value=1.0, step=0.1,
+                                        key="plan_pp", label_visibility="collapsed") / 100
                 target = baseline + pp
                 rel = pp / baseline
             if target >= 1:
-                c2.error("That would push the rate past 100%. Pick a smaller change.")
+                st.error("That would push the rate past 100%. Pick a smaller change.")
                 st.stop()
-            c2.caption(f"{baseline:.1%} → {target:.2%} ({(target - baseline) * 100:+.2f} pp, {rel:+.1%} relative)")
+            words(r2[3], "or bigger.")
         else:
-            days_available = c2.number_input("② Days you can run the test", min_value=1, value=14, step=1,
-                                             key="plan_deadline")
-        daily = c3.number_input("③ People per day", min_value=1, value=5000, step=500, key="plan_daily",
-                                help="New people who could enter the test each day. Not page views.")
+            r2 = st.columns([1.25, 1, 2.6], vertical_alignment="center")
+            words(r2[0], "I can run it for")
+            days_available = r2[1].number_input("Days you can run the test", min_value=1, value=14, step=1,
+                                                key="plan_deadline", label_visibility="collapsed")
+            words(r2[2], "days.")
+
+        # Line 3: traffic.
+        r3 = st.columns([1.25, 1, 2.6], vertical_alignment="center")
+        words(r3[0], "Each day, about")
+        daily = r3[1].number_input("People per day", min_value=1, value=5000, step=500, key="plan_daily",
+                                   label_visibility="collapsed")
+        words(r3[2], "new people could join the test.")
+
+        if not deadline_mode:
+            st.html(f'<div class="ab fill-note">That means going from <b>{baseline:.1%}</b> to '
+                    f'<b>{target:.2%}</b>: {(target - baseline) * 100:+.2f} percentage points, or '
+                    f'{rel:+.1%} relative.</div>')
 
         with st.expander("More options"):
             o1, o2, o3 = st.columns(3)
@@ -154,7 +178,7 @@ def render_plan() -> None:
                      "Recommended days": _recommended(d, min_days, full_weeks)})
 
     _notes(baseline)
-    exp = st.expander("📈 How the numbers change for smaller or bigger changes")
+    exp = st.expander("How the numbers change for smaller or bigger changes")
     exp.caption("Smaller changes need much bigger tests.")
     a, b = exp.columns([1.5, 1])
     a.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
@@ -215,7 +239,7 @@ guide, not a guarantee.*
 
 
 def _notes(baseline: float) -> None:
-    text = ("⏱️ **Decide once, at the planned end.** Stopping early because it looks good makes false "
+    text = (":material/schedule: **Decide once, at the planned end.** Stopping early because it looks good makes false "
             "wins far more likely. This plan covers the main goal only.")
     if baseline < 0.01 or baseline > 0.99:
         text += " Rates this extreme make the estimate rougher, so add a safety margin."
