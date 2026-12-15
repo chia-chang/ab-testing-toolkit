@@ -19,7 +19,9 @@ import streamlit as st
 
 from abkit import analyze
 from abkit.datasets import load_cookie_cats, load_hillstrom, simulate_shop
-from abkit.prep import guess_group_col, is_id_like, tidy_upload
+from abkit.prep import (
+    expand_totals, guess_count_col, guess_group_col, is_id_like, looks_aggregated, sum_totals, tidy_upload,
+)
 from abkit.experiment import ExperimentResult
 
 import app_ui
@@ -94,10 +96,36 @@ def guess_kind(s: pd.Series) -> str:
 
 # ---------------------------------------------------------------------- sidebar
 
-SAMPLE_CSV = (
+SAMPLE_PER_USER = (
     "user_id,version,signed_up,minutes_on_site\n"
-    "1,old,0,3.2\n2,new,1,7.5\n3,old,1,5.0\n4,new,0,1.4\n5,old,0,2.8\n6,new,1,6.1\n"
+    "1,old,no,3.2\n2,new,yes,7.5\n3,old,yes,5.0\n4,new,no,1.4\n5,old,no,2.8\n6,new,yes,6.1\n"
 )
+SAMPLE_DAILY = (
+    "date,version,visitors,signups\n"
+    "2026-12-01,old,700,61\n2026-12-01,new,690,75\n"
+    "2026-12-02,old,650,58\n2026-12-02,new,660,70\n"
+)
+FORMAT_GUIDE = """
+**Format A · one row per person** (best: every analysis works)
+
+| user_id | version | signed_up | minutes_on_site |
+|---|---|---|---|
+| 1 | old | no | 3.2 |
+| 2 | new | yes | 7.5 |
+
+Yes/no columns can be written as `yes`/`no`, `TRUE`/`FALSE` or `1`/`0`.
+
+**Format B · each row is a total**, e.g. one row per day per version (common in analytics exports)
+
+| date | version | visitors | signups |
+|---|---|---|---|
+| 12-01 | old | 700 | 61 |
+| 12-01 | new | 690 | 75 |
+
+The app adds the rows up per version. Only yes/no outcomes (counts) can be analysed this way.
+
+**Only have four numbers?** Pick *I only have totals* in the sidebar and type them in.
+"""
 
 st.html(app_ui.CSS)
 
@@ -148,11 +176,10 @@ if source == TOTALS:
         st.stop()
     # Expanding totals into 0/1 rows gives exactly the same z-test, SRM and Beta posterior
     # as working from the totals directly, and lets the rest of the app stay unchanged.
-    df = pd.DataFrame({
-        "version": [old_name] * int(n_old) + [new_name] * int(n_new),
-        "outcome": np.r_[np.ones(int(k_old)), np.zeros(int(n_old - k_old)),
-                          np.ones(int(k_new)), np.zeros(int(n_new - k_new))],
-    })
+    df = expand_totals(
+        pd.DataFrame({"n": [n_old, n_new], "outcome": [k_old, k_new]}, index=[old_name, new_name]),
+        "n", ["outcome"],
+    )
     preset = dict(group_col="version", control=old_name, treatment=new_name,
                   metrics={"outcome": "binary"}, primary="outcome", guardrails=[], covariates=[],
                   labels={"outcome": metric_label}, versions=(old_name, new_name))
@@ -162,21 +189,77 @@ if source == TOTALS:
 if source == UPLOAD:
     st.html(app_ui.header(
         "Analyse your own A/B test",
-        "Two quick steps. Your file stays in this session and isn't stored anywhere.",
+        "Upload a CSV, check the columns, read the answer. Your file stays in this session and "
+        "isn't stored anywhere.",
     ))
     with st.container(border=True):
         st.markdown("##### ① Upload your data")
-        st.caption("One row per user: a column saying which version they saw, plus one column "
-                   "per thing you measured (0/1 for yes/no, numbers otherwise).")
-        c1, c2 = st.columns([3, 1])
-        file = c1.file_uploader("CSV file", type="csv", label_visibility="collapsed")
-        c2.download_button("Download an example CSV", SAMPLE_CSV, file_name="example_ab_test.csv",
-                           width="stretch")
+        st.caption("A CSV where one column says which version each row belongs to. "
+                   "Two layouts work; open the guide if you're not sure which one you have.")
+        file = st.file_uploader("CSV file", type="csv", label_visibility="collapsed")
+        with st.expander("Which file layouts work? (with examples)"):
+            st.markdown(FORMAT_GUIDE)
+            d1, d2 = st.columns(2)
+            d1.download_button("Example: one row per person", SAMPLE_PER_USER,
+                               file_name="example_per_person.csv", width="stretch")
+            d2.download_button("Example: one row per day", SAMPLE_DAILY,
+                               file_name="example_daily_totals.csv", width="stretch")
     if file is None:
         st.stop()
     df = tidy_upload(pd.read_csv(file))
     core = st.container(border=True)
-    core.markdown("##### ② Tell us about your data")
+    core.markdown("##### ② Check what the app found")
+    cols = list(df.columns)
+    with core:
+        left, right = st.columns(2)
+        up_group = left.selectbox(
+            "Which column says the version?", cols, index=cols.index(guess_group_col(df)), key="up_group",
+        )
+        layout = right.radio(
+            "What does each row represent?", ["One person", "A total (e.g. one day)"],
+            index=1 if looks_aggregated(df, up_group) else 0, horizontal=True,
+            help="The app guesses this from your columns. Open the guide above for examples.",
+        )
+    if layout.startswith("A total"):
+        with core:
+            num = [c for c in cols if c != up_group and pd.api.types.is_numeric_dtype(df[c])]
+            if len(num) < 2:
+                st.error("A totals file needs a column with the number of people and at least one "
+                         "column counting an outcome.")
+                st.stop()
+            count_col = left.selectbox(
+                "How many people are in each row?", num,
+                index=num.index(guess_count_col(df, exclude=(up_group,))), key="up_count",
+            )
+            outcome_opts = [c for c in num if c != count_col]
+            outcomes = right.multiselect("Which columns count an outcome (e.g. signups)?", outcome_opts,
+                                         default=outcome_opts[:3], key="up_outcomes")
+            if not outcomes:
+                st.info("Pick at least one outcome column.")
+                st.stop()
+            try:
+                totals = sum_totals(df, up_group, count_col, outcomes)
+            except ValueError as e:
+                st.error(str(e))
+                st.stop()
+            if totals[count_col].sum() > MAX_TOTAL_USERS:
+                st.error(f"Totals files support up to {MAX_TOTAL_USERS:,} people in all.")
+                st.stop()
+            groups_ = list(totals.index)
+            control_ = left.selectbox("Old version (control)", groups_, key="up_control", index=next(
+                (i for i, g in enumerate(groups_) if re.search(r"old|control|^a$|base", g, re.I)), 0))
+            others_ = [g for g in groups_ if g != control_]
+            treatment_ = left.selectbox("New version (treatment)", others_, key="up_treatment")
+            primary_ = right.selectbox("Main goal (the decision is based on this)", outcomes, key="up_primary")
+            st.caption(f"Added up {len(df):,} rows into {int(totals[count_col].sum()):,} people. "
+                       "CUPED and the bootstrap need one row per person, so they're skipped.")
+        df = expand_totals(totals, count_col, outcomes)
+        preset = dict(group_col="version", control=control_, treatment=treatment_,
+                      metrics={c: "binary" for c in outcomes}, primary=primary_, guardrails=[],
+                      covariates=[], labels={c: c for c in outcomes}, versions=(control_, treatment_))
+        core = advanced
+    else:
+        preset = dict(group_col=up_group)
 elif source in PRESETS:
     df = load_preset(source)
     core = advanced
@@ -185,28 +268,29 @@ else:
 
 cols = list(df.columns)
 with core:
-    if source == UPLOAD:
+    if core is not advanced:
         left, right = st.columns(2)
     else:
         left = right = st.container()
     with left:
-        group_col = st.selectbox(
-            "Which column says the version?", cols,
-            index=cols.index(preset["group_col"] if preset else guess_group_col(df)),
-        )
+        if source == UPLOAD and core is not advanced:
+            group_col = preset["group_col"]  # chosen in step ② above
+        else:
+            group_col = st.selectbox("Which column says the version?", cols,
+                                     index=cols.index(preset["group_col"]), key="group_col")
         groups = sorted(df[group_col].dropna().astype(str).unique())
         if len(groups) < 2:
             st.error("That column needs at least two versions.")
             st.stop()
         control = st.selectbox(
             "Old version (control)", groups,
-            index=groups.index(preset["control"]) if preset else next(
+            index=groups.index(preset["control"]) if "control" in preset else next(
                 (i for i, g in enumerate(groups) if re.search(r"old|control|^a$|base", g, re.I)), 0),
         )
         others = [g for g in groups if g != control]
         treatment = st.selectbox(
             "New version (treatment)", others,
-            index=others.index(preset["treatment"]) if preset and preset["treatment"] in others else 0,
+            index=others.index(preset["treatment"]) if preset.get("treatment") in others else 0,
         )
     with right:
         numeric = [c for c in cols if c != group_col
@@ -214,14 +298,14 @@ with core:
         default_metrics = [c for c in numeric if not is_id_like(df, c)]
         metric_names = st.multiselect(
             "What did you measure?", numeric,
-            default=list(preset["metrics"]) if preset else default_metrics[:4],
+            default=list(preset["metrics"]) if "metrics" in preset else default_metrics[:4],
         )
         if not metric_names:
             st.info("Pick at least one measurement.")
             st.stop()
         primary = st.selectbox(
             "Main goal (the decision is based on this)", metric_names,
-            index=metric_names.index(preset["primary"]) if preset and preset["primary"] in metric_names else 0,
+            index=metric_names.index(preset["primary"]) if preset.get("primary") in metric_names else 0,
             help="Pick it before looking at results, so you can't cherry-pick.",
         )
 metrics = {m: (preset.get("metrics", {}).get(m) or guess_kind(df[m].astype(float))) for m in metric_names}
@@ -243,8 +327,8 @@ with advanced:
         help="0.05 is the usual choice. Smaller = stricter.",
     )
 
-labels = {m: (preset["labels"][m] if preset and m in preset.get("labels", {}) else m) for m in metric_names}
-old_name, new_name = (preset["versions"][0], preset["versions"][1]) if preset else (control, treatment)
+labels = {m: preset.get("labels", {}).get(m, m) for m in metric_names}
+old_name, new_name = preset.get("versions", (control, treatment))
 
 
 # --------------------------------------------------------------------- analysis

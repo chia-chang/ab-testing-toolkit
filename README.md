@@ -31,6 +31,8 @@ Three ways in:
 - **Demo experiments**: two real datasets and one simulation, ready to explore.
 - **Upload a CSV**: one row per user. The app guesses which column is the group, skips ID
   columns, and understands `yes`/`no` and `TRUE`/`FALSE` as well as 0/1.
+- **Upload totals**: a CSV where each row is a total (for example one row per day per version)
+  is detected and added up automatically.
 - **Totals only**: many analytics tools only report "5,000 users, 450 converted" per version.
   Type those four numbers in and get the same fairness check, significance test and
   Bayesian view (CUPED and bootstrap need per-user data, so they're skipped).
@@ -126,6 +128,59 @@ channel, ...) explains under 3% of the variation in visits and almost none in sp
 so CUPED barely changes anything. abkit reports this instead of overselling it:
 CUPED is only as good as the covariates you feed it.
 
+## A/B test results in practice
+
+### What the data usually looks like
+
+Results rarely arrive in one tidy shape. These are the five you'll meet most, and how abkit
+handles each:
+
+| Shape | Where it comes from | Example | abkit |
+|---|---|---|---|
+| **One row per person** | Your own database or data warehouse | `user_id, version, bought, spend` | ✅ Upload. Every analysis works, including CUPED and bootstrap |
+| **Totals per version** | Email tools, store dashboards, most marketing tools | `old: 5,000 people, 450 bought` | ✅ *I only have totals*: type four numbers |
+| **Totals per day (or per segment)** | Analytics exports | `12-01, old, 700 visitors, 61 signups` | ✅ Upload. Rows are detected as totals and added up per version |
+| **Event log** | Product analytics tools (one row per click, view, purchase) | `user_id, timestamp, event` | ❌ Aggregate to one row per person first |
+| **A platform's own report** | Dedicated A/B testing platforms | "B beats A with 92% probability" | ✅ Copy its totals into *I only have totals* for a second opinion |
+
+Totals are enough for yes/no outcomes: the fairness check, the significance test and the
+Bayesian view only need counts. Averages like spend need one row per person, because the
+spread between people matters.
+
+### The four answers you can get
+
+| Answer | What it means | How often |
+|---|---|---|
+| ✅ **Ship** | The new version is better on the main goal, by more than luck explains | The minority. Large companies report that most ideas don't win |
+| ❌ **Don't ship** | The new version is worse on the main goal, or it hurt a metric that must not get worse | Common. Many "obvious improvements" backfire |
+| ➖ **No clear winner** | Any difference is small enough that luck could explain it | Very common. Often the effect is tiny, or the test was too small to see it |
+| ⚠️ **Fix the test first** | The groups got very different numbers of users, so the comparison isn't fair | Rare, but the costliest to miss |
+
+"No clear winner" is not a failure. It means the change didn't matter much, which is useful to
+know before investing more in it. A tool that always finds a winner is a tool that's fooling you.
+
+### How abkit decides, and why
+
+The rules are checked in this order, and the first one that applies wins:
+
+| # | If… | Then | Why this rule |
+|---|---|---|---|
+| 1 | The traffic split fails the SRM check | ⚠️ Fix the test first | A broken split means the groups aren't comparable, so any metric difference could come from *who* ended up in each group rather than from the change. Nothing below can be trusted. |
+| 2 | A "must not get worse" metric got significantly worse | ❌ Don't ship | A win on the main goal shouldn't hide damage elsewhere, like more sign-ups but fewer people coming back. |
+| 3 | The main goal got significantly better | ✅ Ship | This is the question the test was designed to answer. |
+| 4 | The main goal got significantly worse | ❌ Don't ship | Same question, opposite answer. |
+| 5 | Anything else | ➖ No clear winner | Without enough evidence, the honest answer is "we can't tell". |
+
+Two choices behind these rules matter most:
+
+- **One main goal, chosen before looking.** Checking ten metrics and shipping on whichever
+  looks good makes a false win very likely. Deciding on one pre-chosen metric keeps the 5%
+  error rate honest.
+- **The Bayesian "how sure are we" number is shown but doesn't decide.** Having two decision
+  rules would let you pick whichever agrees with you after seeing the data.
+
+More detail on every default: [design decisions](docs/design-decisions.md).
+
 ## What's inside
 
 | Module | What it does |
@@ -136,19 +191,9 @@ CUPED is only as good as the covariates you feed it.
 | [`bayes.py`](src/abkit/bayes.py) | Beta-Binomial and normal posteriors: probability of being better, credible interval, expected loss |
 | [`experiment.py`](src/abkit/experiment.py) | `analyze()`: validation, SRM, per-metric tests, robustness checks, and the decision rule |
 | [`report.py`](src/abkit/report.py) | Plain-language Markdown report |
-| [`prep.py`](src/abkit/prep.py) | Clean-up for uploaded files: yes/no text to 1/0, group and ID column detection |
+| [`prep.py`](src/abkit/prep.py) | Clean-up for uploaded files: yes/no text to 1/0, group and ID column detection, totals detection and expansion |
 | [`datasets.py`](src/abkit/datasets.py) | Demo data loaders (downloaded on first use) and the CUPED simulation |
 | [`app/`](app/) | Interactive web app (Streamlit page plus HTML card components) |
-
-### How the decision is made
-
-| Situation | Decision |
-|---|---|
-| Traffic split fails the SRM check | ⚠️ Investigate: no metric can be trusted |
-| A guardrail metric got significantly worse | ❌ Don't ship |
-| Primary metric significantly better | ✅ Ship |
-| Primary metric significantly worse | ❌ Don't ship |
-| Otherwise | ➖ No clear winner |
 
 ### The statistics are tested, not just written
 
@@ -166,8 +211,6 @@ The test suite checks the methods against known answers and against their own pr
 ```bash
 pytest -q
 ```
-
-Why each piece works the way it does: [design decisions](docs/design-decisions.md).
 
 ## Roadmap
 
