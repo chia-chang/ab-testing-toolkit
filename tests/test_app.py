@@ -13,4 +13,4 @@ def test_app_runs_simulated_demo():
     radio = at.sidebar.radio[0]
     at = radio.set_value(radio.options[2]).run()
     assert not at.exception
-    assert any("Ship it" in s.value for s in at.success)
+    assert any("Ship" in s.value for s in at.success)

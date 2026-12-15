@@ -21,8 +21,11 @@ Give it a table with one row per user and get back a report a product manager ca
 
 ## Web app
 
-Pick a demo experiment or upload your own CSV, choose the metrics, and get the decision,
-an effect chart, the plain-language report, the Bayesian view, and the CUPED comparison.
+Built for someone who has never run an A/B test. Pick a demo experiment or upload your own
+CSV, and the page answers in plain words: one-sentence decision first, then three questions
+anyone can follow (*Was the test fair? Did it make a real difference? How sure are we?*) and
+a side-by-side comparison. Confidence intervals, the Bayesian posterior and CUPED sit in a
+"Technical details" section for analysts.
 
 ```bash
 pip install -e ".[app]"
