@@ -10,6 +10,8 @@ tucked away for analysts who want to check the work.
 
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -17,6 +19,7 @@ import streamlit as st
 
 from abkit import analyze
 from abkit.datasets import load_cookie_cats, load_hillstrom, simulate_shop
+from abkit.prep import guess_group_col, is_id_like, tidy_upload
 from abkit.experiment import ExperimentResult
 
 import app_ui
@@ -75,6 +78,8 @@ PRESETS = {
     ),
 }
 UPLOAD = "upload"
+TOTALS = "totals"
+MAX_TOTAL_USERS = 5_000_000
 
 
 @st.cache_data(show_spinner="Loading data…")
@@ -89,77 +94,154 @@ def guess_kind(s: pd.Series) -> str:
 
 # ---------------------------------------------------------------------- sidebar
 
+SAMPLE_CSV = (
+    "user_id,version,signed_up,minutes_on_site\n"
+    "1,old,0,3.2\n2,new,1,7.5\n3,old,1,5.0\n4,new,0,1.4\n5,old,0,2.8\n6,new,1,6.1\n"
+)
+
+st.html(app_ui.CSS)
+
 with st.sidebar:
-    st.header("1 · Pick an experiment")
-    options = [*PRESETS, UPLOAD]
+    st.header("Experiment")
+    options = [*PRESETS, UPLOAD, TOTALS]
     source = st.radio(
         "experiment", options, label_visibility="collapsed",
-        format_func=lambda k: "Upload my own CSV" if k == UPLOAD
-        else PRESETS[k]["title"],
+        format_func=lambda k: {UPLOAD: "Upload my own CSV", TOTALS: "I only have totals"}.get(k)
+        or PRESETS[k]["title"],
     )
+    advanced = st.expander("Advanced settings")
 
+preset: dict = PRESETS.get(source, {})
+
+# ------------------------------------------------------------- totals: no file needed
+
+if source == TOTALS:
+    st.html(app_ui.header(
+        "Analyse your A/B test from totals",
+        "No file needed. If your tool only shows how many people were in each version and how "
+        "many of them converted, type those numbers in.",
+    ))
+    with st.container(border=True):
+        st.markdown("##### ① What did you measure?")
+        metric_label = st.text_input("Name of the yes/no outcome", "Signed up",
+                                     help="E.g. bought something, clicked, signed up.")
+        st.markdown("##### ② Your numbers")
+        c_old, c_new = st.columns(2)
+        with c_old:
+            old_name = st.text_input("Old version name", "Old")
+            n_old = st.number_input("People who saw it", min_value=0, value=5000, step=100, key="n_old")
+            k_old = st.number_input(f"…of whom: {metric_label.lower()}", min_value=0, value=450, step=10, key="k_old")
+        with c_new:
+            new_name = st.text_input("New version name", "New")
+            n_new = st.number_input("People who saw it", min_value=0, value=5000, step=100, key="n_new")
+            k_new = st.number_input(f"…of whom: {metric_label.lower()}", min_value=0, value=520, step=10, key="k_new")
+        st.caption("With totals only, the fairness check, the significance test and the Bayesian view "
+                   "all work. CUPED and the bootstrap need one row per user, so they're skipped.")
+    if k_old > n_old or k_new > n_new:
+        st.error("The number who converted can't be bigger than the number of people.")
+        st.stop()
+    if n_old + n_new > MAX_TOTAL_USERS:
+        st.error(f"Totals mode supports up to {MAX_TOTAL_USERS:,} people in all.")
+        st.stop()
+    if old_name.strip() == new_name.strip():
+        st.error("Give the two versions different names.")
+        st.stop()
+    # Expanding totals into 0/1 rows gives exactly the same z-test, SRM and Beta posterior
+    # as working from the totals directly, and lets the rest of the app stay unchanged.
+    df = pd.DataFrame({
+        "version": [old_name] * int(n_old) + [new_name] * int(n_new),
+        "outcome": np.r_[np.ones(int(k_old)), np.zeros(int(n_old - k_old)),
+                          np.ones(int(k_new)), np.zeros(int(n_new - k_new))],
+    })
+    preset = dict(group_col="version", control=old_name, treatment=new_name,
+                  metrics={"outcome": "binary"}, primary="outcome", guardrails=[], covariates=[],
+                  labels={"outcome": metric_label}, versions=(old_name, new_name))
+
+# ------------------------------------------------------------- upload: guided setup
+
+if source == UPLOAD:
+    st.html(app_ui.header(
+        "Analyse your own A/B test",
+        "Two quick steps. Your file stays in this session and isn't stored anywhere.",
+    ))
+    with st.container(border=True):
+        st.markdown("##### ① Upload your data")
+        st.caption("One row per user: a column saying which version they saw, plus one column "
+                   "per thing you measured (0/1 for yes/no, numbers otherwise).")
+        c1, c2 = st.columns([3, 1])
+        file = c1.file_uploader("CSV file", type="csv", label_visibility="collapsed")
+        c2.download_button("Download an example CSV", SAMPLE_CSV, file_name="example_ab_test.csv",
+                           width="stretch")
+    if file is None:
+        st.stop()
+    df = tidy_upload(pd.read_csv(file))
+    core = st.container(border=True)
+    core.markdown("##### ② Tell us about your data")
+elif source in PRESETS:
+    df = load_preset(source)
+    core = advanced
+else:
+    core = advanced
+
+cols = list(df.columns)
+with core:
     if source == UPLOAD:
-        file = st.file_uploader("CSV with one row per user", type="csv")
-        st.caption(("Needs a column saying which version each user saw, plus one column per thing you "
-            "measured (0/1 for yes/no, numbers otherwise)."))
-        if file is None:
-            st.info("👈 Upload a CSV to start, or pick a demo above.")
-            st.stop()
-        df = pd.read_csv(file)
-        preset: dict = {}
+        left, right = st.columns(2)
     else:
-        preset = PRESETS[source]
-        df = load_preset(source)
-
-    cols = list(df.columns)
-    with st.expander("2 · Settings", expanded=(source == UPLOAD)):
+        left = right = st.container()
+    with left:
         group_col = st.selectbox(
             "Which column says the version?", cols,
-            index=cols.index(preset["group_col"]) if preset else 0,
+            index=cols.index(preset["group_col"] if preset else guess_group_col(df)),
         )
-        groups = sorted(df[group_col].astype(str).unique())
+        groups = sorted(df[group_col].dropna().astype(str).unique())
         if len(groups) < 2:
             st.error("That column needs at least two versions.")
             st.stop()
         control = st.selectbox(
             "Old version (control)", groups,
-            index=groups.index(preset["control"]) if preset else 0,
+            index=groups.index(preset["control"]) if preset else next(
+                (i for i, g in enumerate(groups) if re.search(r"old|control|^a$|base", g, re.I)), 0),
         )
         others = [g for g in groups if g != control]
         treatment = st.selectbox(
             "New version (treatment)", others,
             index=others.index(preset["treatment"]) if preset and preset["treatment"] in others else 0,
         )
+    with right:
         numeric = [c for c in cols if c != group_col
                    and (pd.api.types.is_numeric_dtype(df[c]) or df[c].dtype == bool)]
+        default_metrics = [c for c in numeric if not is_id_like(df, c)]
         metric_names = st.multiselect(
             "What did you measure?", numeric,
-            default=list(preset["metrics"]) if preset else numeric[:1],
+            default=list(preset["metrics"]) if preset else default_metrics[:4],
         )
         if not metric_names:
             st.info("Pick at least one measurement.")
             st.stop()
-        metrics = {m: (preset.get("metrics", {}).get(m) or guess_kind(df[m].astype(float)))
-                   for m in metric_names}
         primary = st.selectbox(
-            "Main goal (decide on this one)", metric_names,
+            "Main goal (the decision is based on this)", metric_names,
             index=metric_names.index(preset["primary"]) if preset and preset["primary"] in metric_names else 0,
             help="Pick it before looking at results, so you can't cherry-pick.",
         )
-        guardrails = st.multiselect(
-            "Must not get worse", [m for m in metric_names if m != primary],
-            default=[g for g in preset.get("guardrails", []) if g in metric_names and g != primary],
-        )
-        covariates = st.multiselect(
-            "Data from before the test (optional, for CUPED)",
-            [c for c in cols if c not in (group_col, *metric_names)],
-            default=preset.get("covariates", []),
-            help="E.g. each user's spending last month. Never use anything measured during the test.",
-        )
-        alpha = st.select_slider(
-            "How strict? (significance level)", [0.01, 0.05, 0.10], value=0.05,
-            help="0.05 is the usual choice. Smaller = stricter.",
-        )
+metrics = {m: (preset.get("metrics", {}).get(m) or guess_kind(df[m].astype(float))) for m in metric_names}
+
+with advanced:
+    guardrails = st.multiselect(
+        "Must not get worse", [m for m in metric_names if m != primary],
+        default=[g for g in preset.get("guardrails", []) if g in metric_names and g != primary],
+        help="If one of these gets significantly worse, the answer is 'don't ship'.",
+    )
+    covariates = st.multiselect(
+        "Data from before the test (for CUPED)",
+        [c for c in cols if c not in (group_col, *metric_names)],
+        default=preset.get("covariates", []),
+        help="E.g. each user's spending last month. Never use anything measured during the test.",
+    )
+    alpha = st.select_slider(
+        "How strict? (significance level)", [0.01, 0.05, 0.10], value=0.05,
+        help="0.05 is the usual choice. Smaller = stricter.",
+    )
 
 labels = {m: (preset["labels"][m] if preset and m in preset.get("labels", {}) else m) for m in metric_names}
 old_name, new_name = (preset["versions"][0], preset["versions"][1]) if preset else (control, treatment)
@@ -169,6 +251,11 @@ old_name, new_name = (preset["versions"][0], preset["versions"][1]) if preset el
 
 data = df[df[group_col].astype(str).isin([control, treatment])].copy()
 data[group_col] = data[group_col].astype(str)
+smallest = data[group_col].value_counts().min()
+if smallest < 30:
+    st.warning(f"One of the versions has only {smallest} users. Check that the version column and the "
+               "two versions are right; an A/B test needs at least a few dozen users per version.")
+    st.stop()
 
 
 @st.cache_data(show_spinner="Running the analysis…")
@@ -190,13 +277,10 @@ except (ValueError, KeyError) as e:
 
 # ------------------------------------------------------------------------ results
 
-st.html(app_ui.CSS)
-st.html(app_ui.header(
-    "Did the change work?",
-    preset["blurb"] if preset else
-    "An A/B test splits users into two groups: one sees the old version, one sees the new. "
-    "This page compares them and answers in plain words.",
-))
+if source in PRESETS:
+    st.html(app_ui.header("Did the change work?", preset["blurb"]))
+else:
+    st.markdown("##### ③ Your results")
 st.html(app_ui.results(res, labels, old_name, new_name))
 
 

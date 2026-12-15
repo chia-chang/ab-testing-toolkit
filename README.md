@@ -21,11 +21,19 @@ Give it a table with one row per user and get back a report a product manager ca
 
 ## Web app
 
-Built for someone who has never run an A/B test. Pick a demo experiment or upload your own
-CSV, and the page answers in plain words: one-sentence decision first, then three questions
-anyone can follow (*Was the test fair? Did it make a real difference? How sure are we?*) and
-a side-by-side comparison. Confidence intervals, the Bayesian posterior and CUPED sit in a
-"Technical details" section for analysts.
+Built for someone who has never run an A/B test. The page reads top to bottom: the answer
+first, then three checks in order (*Was the test fair? → Did it make a real difference? → How
+sure are we?*), then every metric old vs new. Confidence intervals, the Bayesian posterior and
+CUPED sit in a "Technical details" section for analysts.
+
+Three ways in:
+
+- **Demo experiments**: two real datasets and one simulation, ready to explore.
+- **Upload a CSV**: one row per user. The app guesses which column is the group, skips ID
+  columns, and understands `yes`/`no` and `TRUE`/`FALSE` as well as 0/1.
+- **Totals only**: many analytics tools only report "5,000 users, 450 converted" per version.
+  Type those four numbers in and get the same fairness check, significance test and
+  Bayesian view (CUPED and bootstrap need per-user data, so they're skipped).
 
 ```bash
 pip install -e ".[app]"
@@ -128,8 +136,9 @@ CUPED is only as good as the covariates you feed it.
 | [`bayes.py`](src/abkit/bayes.py) | Beta-Binomial and normal posteriors: probability of being better, credible interval, expected loss |
 | [`experiment.py`](src/abkit/experiment.py) | `analyze()`: validation, SRM, per-metric tests, robustness checks, and the decision rule |
 | [`report.py`](src/abkit/report.py) | Plain-language Markdown report |
+| [`prep.py`](src/abkit/prep.py) | Clean-up for uploaded files: yes/no text to 1/0, group and ID column detection |
 | [`datasets.py`](src/abkit/datasets.py) | Demo data loaders (downloaded on first use) and the CUPED simulation |
-| [`app/streamlit_app.py`](app/streamlit_app.py) | Interactive web app |
+| [`app/`](app/) | Interactive web app (Streamlit page plus HTML card components) |
 
 ### How the decision is made
 

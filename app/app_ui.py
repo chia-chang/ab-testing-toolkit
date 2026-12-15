@@ -1,8 +1,19 @@
 """HTML building blocks for the web app's results page.
 
-Streamlit's native widgets can't do the soft, card-based ("bento") layout the
-app uses, so the results are rendered as plain HTML/CSS via ``st.html``. Every
-function returns a string; nothing here touches Streamlit state.
+Streamlit's native widgets can't do the soft, card-based layout the app uses,
+so the results are rendered as plain HTML/CSS via ``st.html``. Every function
+returns a string; nothing here touches Streamlit state.
+
+The page reads top to bottom in the order an analyst would reason:
+
+1. the answer,
+2. why, as three checks in a fixed order (fair? real difference? how sure?),
+3. every metric, old vs new,
+4. technical details (rendered by the app itself).
+
+Colour carries meaning only, and always alongside an icon or a word:
+muted green = better, muted red = worse, warm gray = can't tell,
+muted amber = check the test.
 """
 
 from __future__ import annotations
@@ -13,19 +24,12 @@ import re
 from abkit.experiment import Decision, ExperimentResult
 from abkit.inference import MetricResult
 
-PALETTE = {
-    "bg": "#ece8e1",
-    "card": "#faf8f5",
-    "ink": "#1d1d1b",
-    "muted": "#8b867f",
-    "line": "#e6e1d9",
-    "lime": "#cfd66a",
-    "olive": "#6f7440",
-    "peach": "#f6d2b8",
-    "orange": "#e48a55",
-    "sage": "#dfe8d5",
-    "bar_old": "#dcd7cf",
-}
+# Low-saturation status colours: (strong, soft background, text on soft background)
+GOOD = ("#7f9c72", "#e4ebdd", "#4a6141")
+BAD = ("#c47b72", "#f4e1dd", "#8a453d")
+NEUTRAL = ("#aaa297", "#ece8e2", "#6f685f")
+WARN = ("#c9a55e", "#f3e8cf", "#7f6326")
+OLD_BAR = "#d9d4cc"
 
 CSS = """
 <style>
@@ -34,124 +38,110 @@ CSS = """
 html, body, [class*="st-"], .stApp, .stMarkdown, button, input, textarea, select {
   font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif !important;
 }
-[data-testid="stIconMaterial"], .material-symbols-rounded {
-  font-family: 'Material Symbols Rounded' !important;
-}
+[data-testid="stIconMaterial"], .material-symbols-rounded { font-family: 'Material Symbols Rounded' !important; }
 .stApp { background: #ece8e1; }
 header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stToolbar"], [data-testid="stDecoration"] { display: none; }
-.block-container { padding-top: 2.2rem; max-width: 1240px; }
+.block-container { padding-top: 2.2rem; max-width: 1180px; }
 
-/* Sidebar: a floating rounded rail, like the reference dashboards */
 section[data-testid="stSidebar"] { background: #ece8e1 !important; border-right: none !important; box-shadow: none !important; }
 [data-testid="stSidebar"] > div:first-child {
   background: #faf8f5; margin: 14px; border-radius: 28px; height: calc(100% - 28px);
   box-shadow: 0 1px 2px rgba(40,30,10,.04), 0 10px 30px rgba(40,30,10,.06);
 }
-[data-testid="stSidebar"] h2 { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: #8b867f; font-weight: 600; }
+[data-testid="stSidebar"] h2 { font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: #8b867f; font-weight: 600; }
 [data-testid="stSidebar"] [role="radiogroup"] { gap: 8px; }
 [data-testid="stSidebar"] [role="radiogroup"] label {
-  background: #f1eee8; border-radius: 16px; padding: 10px 12px; width: 100%; margin: 0;
-  border: 1.5px solid transparent; transition: all .15s ease;
+  background: #f1eee8; border-radius: 16px; padding: 10px 14px; width: 100%; margin: 0; transition: background .15s ease;
 }
-[data-testid="stSidebar"] [role="radiogroup"] label:hover { background: #ebe7df; }
-[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {
-  background: #1d1d1b; color: #faf8f5;
-}
+[data-testid="stSidebar"] [role="radiogroup"] label:hover { background: #e9e5dd; }
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) { background: #1d1d1b; }
 [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) p { color: #faf8f5; }
 [data-testid="stSidebar"] [data-baseweb="radio"] > div:first-child { display: none; }
 [data-testid="stExpander"] details {
-  background: #faf8f5; border: none; border-radius: 22px;
+  background: #faf8f5; border: none; border-radius: 20px;
   box-shadow: 0 1px 2px rgba(40,30,10,.04), 0 10px 30px rgba(40,30,10,.06);
 }
+[data-testid="stSidebar"] [data-testid="stExpander"] details { background: #f1eee8; box-shadow: none; }
 [data-testid="stExpander"] summary { padding: 14px 18px; font-weight: 600; }
-hr { border-color: transparent !important; }
+[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"]) { border-radius: 24px; }
 
 /* ---------- results page ---------- */
 .ab { color: #1d1d1b; }
 .ab * { box-sizing: border-box; }
-.ab-head h1 { font-size: 2.6rem; line-height: 1.1; font-weight: 600; margin: 0 0 .4rem; letter-spacing: -.02em; }
-.ab-head p { color: #8b867f; margin: 0 0 1.4rem; font-size: 1rem; max-width: 46rem; }
-.ab-grid { display: grid; gap: 18px; grid-template-columns: repeat(12, 1fr); }
+.ab-head h1 { font-size: 2.5rem; line-height: 1.1; font-weight: 600; margin: 0 0 .5rem; letter-spacing: -.02em; }
+.ab-head p { color: #7d776f; margin: 0 0 1.6rem; font-size: 1rem; max-width: 48rem; line-height: 1.55; }
 .ab-card {
-  background: #faf8f5; border-radius: 28px; padding: 24px 26px;
+  background: #faf8f5; border-radius: 26px; padding: 24px 26px;
   box-shadow: 0 1px 2px rgba(40,30,10,.04), 0 10px 30px rgba(40,30,10,.06);
   position: relative; overflow: hidden;
 }
-.ab-label { font-size: .78rem; letter-spacing: .05em; text-transform: uppercase; color: #8b867f; font-weight: 600; margin-bottom: 10px; }
-.ab-title { font-size: 1.05rem; font-weight: 600; margin: 0 0 4px; }
-.ab-muted { color: #8b867f; font-size: .9rem; line-height: 1.45; }
-.ab-big { font-size: 2.6rem; font-weight: 600; letter-spacing: -.02em; line-height: 1; }
-.ab-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: .8rem; font-weight: 600; }
+.ab-section { font-size: 1.15rem; font-weight: 600; margin: 34px 0 4px; }
+.ab-section-sub { color: #8b867f; font-size: .92rem; margin: 0 0 14px; }
+.ab-muted { color: #8b867f; font-size: .88rem; line-height: 1.45; }
+.ab-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
 
-.ab-hero { grid-column: span 8; min-height: 280px; display: flex; flex-direction: column; justify-content: space-between; color: #fff; padding: 30px 34px; }
-.ab-hero h2 { font-size: 2.7rem; line-height: 1.05; font-weight: 600; letter-spacing: -.02em; margin: 14px 0 12px; max-width: 30rem; }
-.ab-hero .q { opacity: .9; font-size: 1rem; max-width: 34rem; line-height: 1.5; }
-.ab-hero .chip { background: rgba(255,255,255,.22); color: inherit; backdrop-filter: blur(6px); }
-.ab-hero .stat { display: flex; gap: 28px; margin-top: 22px; flex-wrap: wrap; }
-.ab-hero .stat b { display: block; font-size: 1.6rem; font-weight: 600; }
-.ab-hero .stat span { opacity: .85; font-size: .85rem; }
-.ab-hero .blob { position: absolute; right: -60px; top: -60px; width: 260px; height: 260px; border-radius: 50%; background: rgba(255,255,255,.10); }
-.ab-hero .blob2 { position: absolute; right: 60px; bottom: -90px; width: 200px; height: 200px; border-radius: 50%; background: rgba(255,255,255,.08); }
-.hero-ship { background: linear-gradient(135deg, #9aa155 0%, #5c6132 100%); }
-.hero-dont_ship { background: linear-gradient(135deg, #eba57b 0%, #c4623a 100%); }
-.hero-no_clear_winner { background: linear-gradient(135deg, #cfc8bd 0%, #a39b8f 100%); }
-.hero-investigate { background: linear-gradient(135deg, #f0c766 0%, #cf8f22 100%); }
+/* answer */
+.hero { display: grid; grid-template-columns: 1.5fr 1fr; gap: 24px; align-items: end; color: #fff; padding: 32px 36px; min-height: 230px; }
+.hero h2 { font-size: 2.6rem; line-height: 1.05; font-weight: 600; letter-spacing: -.02em; margin: 14px 0 10px; }
+.hero .q { opacity: .92; font-size: 1rem; line-height: 1.5; max-width: 32rem; }
+.hero .chip { background: rgba(255,255,255,.22); color: #fff; }
+.hero .stats { display: grid; grid-template-columns: repeat(3, auto); gap: 10px 26px; justify-content: end; }
+.hero .stats b { display: block; font-size: 1.7rem; font-weight: 600; }
+.hero .stats span { opacity: .85; font-size: .82rem; }
+.hero .blob { position: absolute; right: -70px; top: -80px; width: 280px; height: 280px; border-radius: 50%; background: rgba(255,255,255,.09); }
+.hero > div { position: relative; }
 
-.ab-side { grid-column: span 4; display: grid; gap: 18px; grid-template-rows: 1fr 1fr; }
-.ab-mini { display: flex; flex-direction: column; gap: 10px; }
-.ab-mini .top { display: flex; justify-content: space-between; align-items: center; }
-.ab-mini .body { display: flex; align-items: center; gap: 16px; }
-.ab-icon { width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; font-size: 1.5rem; flex: none; }
-.ring { position: relative; width: 92px; height: 92px; flex: none; border-radius: 50%; }
-.ring .v { position: absolute; inset: 10px; border-radius: 50%; background: #faf8f5; display: grid; place-items: center; font-weight: 600; font-size: 1.05rem; }
+/* three checks */
+.steps { display: grid; grid-template-columns: 1fr 28px 1fr 28px 1fr; align-items: stretch; }
+.arrow { display: grid; place-items: center; color: #b3ada4; font-size: 1.3rem; }
+.step { display: flex; flex-direction: column; gap: 10px; }
+.step.dim { opacity: .45; }
+.step .top { display: flex; align-items: center; justify-content: space-between; }
+.step .num { font-size: .72rem; letter-spacing: .08em; font-weight: 700; color: #8b867f; }
+.step .badge { width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center; font-weight: 700; font-size: .95rem; }
+.step h3 { font-size: 1rem; font-weight: 600; margin: 0; }
+.step .ans { font-size: 1.6rem; font-weight: 600; letter-spacing: -.01em; line-height: 1.1; }
+.step .txt { font-size: .9rem; line-height: 1.45; color: #3b3935; }
+.step .foot { margin-top: auto; font-size: .78rem; color: #8b867f; }
+.range { margin: 14px 0 0; position: relative; height: 34px; }
+.range .track { position: absolute; top: 14px; left: 0; right: 0; height: 6px; border-radius: 99px; background: #eee9e2; }
+.range .band { position: absolute; top: 10px; height: 14px; border-radius: 99px; }
+.range .zero { position: absolute; top: 3px; width: 2px; height: 28px; background: #1d1d1b; border-radius: 2px; }
+.range .zl { position: absolute; top: -14px; font-size: .7rem; color: #8b867f; transform: translateX(-50%); white-space: nowrap; }
+.range .dot { position: absolute; top: 8px; width: 18px; height: 18px; border-radius: 50%; border: 3px solid #faf8f5; transform: translateX(-50%); box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+.ring { position: relative; width: 78px; height: 78px; flex: none; border-radius: 50%; }
+.ring .v { position: absolute; inset: 9px; border-radius: 50%; background: #faf8f5; display: grid; place-items: center; font-weight: 600; font-size: .95rem; }
 
-.ab-diff { grid-column: span 5; }
-.ab-bars { grid-column: span 7; }
-.range { margin: 22px 0 8px; position: relative; height: 44px; }
-.range .track { position: absolute; top: 18px; left: 0; right: 0; height: 8px; border-radius: 99px; background: #eee9e2; }
-.range .band { position: absolute; top: 14px; height: 16px; border-radius: 99px; }
-.range .zero { position: absolute; top: 6px; width: 2px; height: 32px; background: #1d1d1b; border-radius: 2px; }
-.range .zl { position: absolute; top: -12px; font-size: .72rem; color: #8b867f; transform: translateX(-50%); }
-.range .dot { position: absolute; top: 12px; width: 20px; height: 20px; border-radius: 50%; border: 3px solid #faf8f5; transform: translateX(-50%); box-shadow: 0 2px 6px rgba(0,0,0,.15); }
-.range-l { display: flex; justify-content: space-between; font-size: .8rem; color: #8b867f; }
-
-.bars { display: flex; align-items: flex-end; gap: 26px; height: 190px; padding: 12px 4px 0; }
-.bars .g { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; }
-.bars .pair { flex: 1; display: flex; align-items: flex-end; gap: 8px; width: 100%; justify-content: center; }
-.bars .b { width: 30%; max-width: 46px; border-radius: 12px 12px 6px 6px; position: relative; min-height: 6px; }
-.bars .b span { position: absolute; top: -22px; left: 50%; transform: translateX(-50%); font-size: .78rem; font-weight: 600; white-space: nowrap; }
-.bars .n { margin-top: 10px; font-size: .8rem; color: #8b867f; text-align: center; line-height: 1.25; min-height: 2.5em; }
-.legend { display: flex; gap: 16px; font-size: .8rem; color: #8b867f; }
-.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
-
-.ab-list { grid-column: span 12; display: grid; gap: 10px; grid-template-columns: 1fr; }
-.row { display: flex; align-items: center; gap: 14px; background: #faf8f5; border-radius: 22px; padding: 16px 18px;
-  box-shadow: 0 1px 2px rgba(40,30,10,.04), 0 10px 30px rgba(40,30,10,.05); }
-.row .ab-icon { width: 44px; height: 44px; border-radius: 15px; font-size: 1.2rem; }
-.row .mid { flex: 1; min-width: 0; }
-.row .mid .t { font-size: .8rem; color: #8b867f; }
-.row .mid .v { font-weight: 600; }
-.row .mid .v small { color: #8b867f; font-weight: 500; }
-.row .r { display: flex; align-items: center; gap: 14px; flex: none; white-space: nowrap; }
-.row .r b { font-size: 1.05rem; min-width: 64px; text-align: right; }
-.row .mid { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
-.row .mid .t { min-width: 110px; }
+/* every metric */
+.mlist { display: grid; gap: 10px; }
+.mrow { display: grid; grid-template-columns: 1.3fr 2fr auto; gap: 24px; align-items: center; padding: 18px 24px; }
+.mrow .role { font-size: .75rem; color: #8b867f; margin-bottom: 2px; }
+.mrow .name { font-weight: 600; }
+.hb { display: grid; grid-template-columns: 54px 1fr 64px; gap: 10px; align-items: center; font-size: .8rem; color: #8b867f; }
+.hb + .hb { margin-top: 6px; }
+.hb .tr { height: 12px; border-radius: 99px; background: #f0ece6; overflow: hidden; }
+.hb .fl { height: 100%; border-radius: 99px; }
+.hb .val { color: #1d1d1b; font-weight: 600; text-align: right; }
+.mrow .res { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 150px; }
+.mrow .res b { font-size: 1.15rem; }
 
 @media (max-width: 900px) {
-  .ab-hero, .ab-side, .ab-diff, .ab-bars { grid-column: span 12; }
+  .hero { grid-template-columns: 1fr; }
+  .hero .stats { justify-content: start; }
+  .steps { grid-template-columns: 1fr; gap: 12px; }
+  .arrow { transform: rotate(90deg); height: 18px; }
+  .mrow { grid-template-columns: 1fr; gap: 12px; }
+  .mrow .res { align-items: flex-start; }
 }
 </style>
 """
 
-ICONS = ["🎯", "🔁", "🎮", "🛍️", "💰", "📈"]
-ICON_BG = ["#eef0c9", "#fbe3d3", "#e4ecf5", "#e9e3f3", "#dfe8d5", "#f3e7c9"]
-
 HEADLINES = {
-    Decision.SHIP: "Ship the new version.",
-    Decision.DONT_SHIP: "Don't ship the new version.",
-    Decision.NO_CLEAR_WINNER: "No clear winner yet.",
-    Decision.INVESTIGATE: "Fix the test first.",
+    Decision.SHIP: ("Ship the new version.", "✓", GOOD),
+    Decision.DONT_SHIP: ("Don't ship the new version.", "✕", BAD),
+    Decision.NO_CLEAR_WINNER: ("No clear winner yet.", "–", NEUTRAL),
+    Decision.INVESTIGATE: ("Fix the test first.", "!", WARN),
 }
 
 
@@ -171,173 +161,189 @@ def pct(x: float) -> str:
     return ">99.9%" if x > 0.999 else "<0.1%" if x < 0.001 else f"{x:.1%}"
 
 
+def lift(r: MetricResult) -> str:
+    return "–" if r.relative_lift != r.relative_lift else f"{r.relative_lift:+.1%}"
+
+
+def status_of(r: MetricResult) -> tuple[str, str, tuple[str, str, str]]:
+    """(icon, word, colours) for one metric result."""
+    if not r.is_significant:
+        return "–", "Could be luck", NEUTRAL
+    if r.diff > 0:
+        return "▲", "Really better", GOOD
+    return "▼", "Really worse", BAD
+
+
 def header(title: str, subtitle: str) -> str:
     return f'<div class="ab ab-head"><h1>{html.escape(title)}</h1><p>{md_bold(subtitle)}</p></div>'
 
 
+# ------------------------------------------------------------------- the answer
+
 def _hero(res: ExperimentResult, labels: dict, old: str, new: str) -> str:
     p = res.metrics[res.primary]
-    pl = labels[res.primary]
+    pl = html.escape(labels[res.primary])
+    headline, icon, (strong, _, _) = HEADLINES[res.decision]
     harmed = [g for g in res.guardrails if res.metrics[g].is_significant and res.metrics[g].diff < 0]
     if res.decision == Decision.INVESTIGATE:
         why = ("The two groups got very different numbers of users, which usually means "
                "something broke. Don't trust the numbers below until that's fixed.")
     elif harmed:
-        why = f"It hurt “{labels[harmed[0]]}”, which must not get worse."
+        why = f"It hurt “{html.escape(labels[harmed[0]])}”, which must not get worse."
     elif not p.is_significant:
-        why = (f"The two versions look about the same on \u201c{pl}\u201d. "
-               "The small difference could just be luck.")
+        why = f"The two versions look about the same on “{pl}”. The small gap could just be luck."
     elif p.diff > 0:
-        why = f"The new version does better on \u201c{pl}\u201d, and the gap is too big to be luck."
+        why = f"The new version does better on “{pl}”, and the gap is too big to be luck."
     else:
-        why = f"The new version does worse on \u201c{pl}\u201d, and the gap is too big to be luck."
+        why = f"The new version does worse on “{pl}”, and the gap is too big to be luck."
+    bg = f"linear-gradient(135deg, {strong}ee 0%, {strong} 100%)"
     return f"""
-    <div class="ab-card ab-hero hero-{res.decision}">
-      <div class="blob"></div><div class="blob2"></div>
-      <div style="position:relative">
-        <span class="ab-pill chip">Decision · based on “{html.escape(pl)}”</span>
-        <h2>{HEADLINES[res.decision]}</h2>
-        <div class="q">{md_bold(why)}</div>
+    <div class="ab-card hero" style="background:{bg}">
+      <div class="blob"></div>
+      <div>
+        <span class="ab-pill chip">{icon}&nbsp; The answer · main goal: “{pl}”</span>
+        <h2>{headline}</h2>
+        <div class="q">{why}</div>
       </div>
-      <div class="stat" style="position:relative">
+      <div class="stats">
         <div><b>{fmt(p, p.control_mean)}</b><span>{html.escape(old)}</span></div>
         <div><b>{fmt(p, p.treatment_mean)}</b><span>{html.escape(new)}</span></div>
-        <div><b>{p.relative_lift:+.1%}</b><span>change</span></div>
+        <div><b>{lift(p)}</b><span>change</span></div>
       </div>
     </div>"""
 
 
-def _ring(value: float, color: str, track: str = "#eee9e2") -> str:
-    # conic-gradient instead of SVG: st.html sanitises SVG away.
-    deg = 360 * max(value, 0.02)
-    return (f'<div class="ring" style="background:conic-gradient({color} {deg:.0f}deg, {track} 0)">'
-            f'<div class="v">{pct(value)}</div></div>')
+# ------------------------------------------------------------- the three checks
+
+def _badge(icon: str, colours: tuple[str, str, str]) -> str:
+    _, soft, ink = colours
+    return f'<div class="badge" style="background:{soft};color:{ink}">{icon}</div>'
 
 
-def _side(res: ExperimentResult) -> str:
+def _step1(res: ExperimentResult) -> str:
     s = res.srm
     a, b = s.observed_ratios
-    icon, bg, word, text = {
-        "ok": ("✓", "#dfe8d5", "Fair split", "Users were split evenly, as planned."),
-        "warning": ("!", "#f6e4b5", "Mostly fair", "A little uneven. Worth a quick check, not enough to discard."),
-        "mismatch": ("✕", "#f6d2c4", "Broken split", "One group got far more users than planned."),
+    icon, colours, ans, txt = {
+        "ok": ("✓", GOOD, "Yes", "Users were split evenly between the two versions, as planned."),
+        "warning": ("!", WARN, "Mostly", "The split is a little uneven. Worth a quick check, but not "
+                                         "enough to throw the results out."),
+        "mismatch": ("✕", BAD, "No", "One group got far more users than planned, so something likely "
+                                     "broke. Steps 2 and 3 can't be trusted."),
     }[s.status]
-    fair = f"""
-    <div class="ab-card ab-mini">
-      <div class="top"><div class="ab-label" style="margin:0">1 · Was the test fair?</div>
-        <div class="ab-icon" style="background:{bg};font-weight:700">{icon}</div></div>
-      <div><div class="ab-title" style="font-size:1.35rem">{word}</div>
-        <div class="ab-muted">{text}</div>
-        <div class="ab-muted" style="font-size:.8rem;margin-top:6px">Split: {a:.1%} old / {b:.1%} new</div></div>
+    return f"""
+    <div class="ab-card step">
+      <div class="top"><span class="num">STEP 1</span>{_badge(icon, colours)}</div>
+      <h3>Was the test fair?</h3>
+      <div class="ans">{ans}</div>
+      <div class="txt">{txt}</div>
+      <div class="foot">Split: {a:.1%} old / {b:.1%} new</div>
     </div>"""
-    bayes = res.bayes.get(res.primary)
-    if bayes is None:
-        return f'<div class="ab-side">{fair}</div>'
-    better = bayes.prob_treatment_better
-    if better >= 0.5:
-        val, color, txt = better, PALETTE["olive"], "chance the new version is truly <b>better</b>"
-    else:
-        val, color, txt = 1 - better, PALETTE["orange"], "chance the new version is truly <b>worse</b>"
-    sure = f"""
-    <div class="ab-card ab-mini">
-      <div class="top"><div class="ab-label" style="margin:0">3 · How sure are we?</div></div>
-      <div class="body">{_ring(val, color)}
-        <div><div style="font-size:.95rem;line-height:1.4">{txt}</div>
-        <div class="ab-muted" style="font-size:.8rem;margin-top:4px">Above 95% means quite sure.</div></div></div>
-    </div>"""
-    return f'<div class="ab-side">{fair}{sure}</div>'
 
 
-def _diff(res: ExperimentResult, labels: dict) -> str:
+def _step2(res: ExperimentResult, labels: dict, dim: bool) -> str:
     p = res.metrics[res.primary]
-    pl = labels[res.primary]
+    pl = html.escape(labels[res.primary])
+    icon, _, colours = status_of(p)
+    strong, soft, _ = colours
     lo, hi = p.relative_ci
     span = max(abs(lo), abs(hi), abs(p.relative_lift)) * 1.25 or 0.01
-    pos = lambda x: 50 + 50 * x / span  # noqa: E731
-    color = PALETTE["olive"] if p.diff > 0 else PALETTE["orange"]
-    band = PALETTE["lime"] if p.diff > 0 else PALETTE["peach"]
-    if not p.is_significant:
-        color, band = "#a39b8f", "#e2ddd5"
+    pos = lambda x: 50 + 48 * x / span  # noqa: E731
     if p.is_significant:
-        verdict = (f"<b>Yes.</b> “{html.escape(pl)}” {'went up' if p.diff > 0 else 'dropped'} "
-                   f"by {abs(p.relative_lift):.1%}. A gap this big is very unlikely to be luck.")
-        icon = "📈" if p.diff > 0 else "📉"
+        ans = "Yes"
+        txt = (f"“{pl}” {'went up' if p.diff > 0 else 'dropped'} by "
+               f"{abs(p.relative_lift):.1%}. A gap this big is very unlikely to be luck.")
     else:
-        verdict = (f"<b>Can't tell.</b> “{html.escape(pl)}” moved a little, but luck alone "
-                   f"could easily cause a gap that size.")
-        icon = "🤷"
+        ans = "Can't tell"
+        txt = f"“{pl}” moved {abs(p.relative_lift):.1%}, but luck alone could cause a gap that size."
     return f"""
-    <div class="ab-card ab-diff">
-      <div class="ab-label">2 · Did it make a real difference?</div>
-      <div style="display:flex;align-items:baseline;gap:12px">
-        <span class="ab-big">{p.relative_lift:+.1%}</span><span style="font-size:1.6rem">{icon}</span>
-      </div>
-      <div class="ab-muted" style="margin-top:10px;color:#1d1d1b">{verdict}</div>
+    <div class="ab-card step{' dim' if dim else ''}">
+      <div class="top"><span class="num">STEP 2</span>{_badge(icon, colours)}</div>
+      <h3>Did it make a real difference?</h3>
+      <div class="ans">{ans} <span style="font-size:1rem;color:#8b867f;font-weight:500">({lift(p)})</span></div>
+      <div class="txt">{txt}</div>
       <div class="range">
         <div class="track"></div>
-        <div class="band" style="left:{pos(lo):.1f}%;width:{pos(hi) - pos(lo):.1f}%;background:{band}"></div>
+        <div class="band" style="left:{pos(lo):.1f}%;width:{pos(hi) - pos(lo):.1f}%;background:{soft}"></div>
         <div class="zero" style="left:calc({pos(0):.1f}% - 1px)"></div>
         <div class="zl" style="left:{pos(0):.1f}%">no change</div>
-        <div class="dot" style="left:{pos(p.relative_lift):.1f}%;background:{color}"></div>
+        <div class="dot" style="left:{pos(p.relative_lift):.1f}%;background:{strong}"></div>
       </div>
-      <div class="range-l"><span>Likely true change</span><span><b style="color:#1d1d1b">{lo:+.1%} to {hi:+.1%}</b></span></div>
-      <div class="ab-muted" style="font-size:.8rem;margin-top:6px">If the shaded range doesn't touch “no change”, the difference is real.</div>
+      <div class="foot">Likely true change: <b style="color:#1d1d1b">{lo:+.1%} to {hi:+.1%}</b>.
+        If the shaded range doesn't touch “no change”, the difference is real.</div>
     </div>"""
 
 
-def _bars(res: ExperimentResult, labels: dict, order: list[str], old: str, new: str) -> str:
-    groups = []
+def _step3(res: ExperimentResult, labels: dict, dim: bool) -> str:
+    bayes = res.bayes.get(res.primary)
+    if bayes is None:
+        return '<div class="ab-card step dim"><span class="num">STEP 3</span><h3>How sure are we?</h3>' \
+               '<div class="txt">Turn on the Bayesian view to see this.</div></div>'
+    better = bayes.prob_treatment_better
+    worse = 1 - better
+    if better >= 0.5:
+        val, word = better, "better"
+        colours = GOOD if better >= 0.95 else NEUTRAL
+    else:
+        val, word = worse, "worse"
+        colours = BAD if worse >= 0.95 else NEUTRAL
+    strong, _, _ = colours
+    icon = "✓" if colours is GOOD else "▼" if colours is BAD else "–"
+    sure = "Very sure" if val >= 0.95 else "Fairly sure" if val >= 0.8 else "Not sure"
+    ring = (f'<div class="ring" style="background:conic-gradient({strong} {360 * max(val, .02):.0f}deg, '
+            f'#eee9e2 0)"><div class="v">{pct(val)}</div></div>')
+    return f"""
+    <div class="ab-card step{' dim' if dim else ''}">
+      <div class="top"><span class="num">STEP 3</span>{_badge(icon, colours)}</div>
+      <h3>How sure are we?</h3>
+      <div class="ans">{sure}</div>
+      <div style="display:flex;gap:16px;align-items:center">{ring}
+        <div class="txt">chance the new version is truly <b>{word}</b> on
+          “{html.escape(labels[res.primary])}”.</div></div>
+      <div class="foot">95% or more counts as very sure.</div>
+    </div>"""
+
+
+# --------------------------------------------------------------- every metric
+
+def _metric_rows(res: ExperimentResult, labels: dict, order: list[str], old: str, new: str) -> str:
+    rows = []
     for m in order:
         r = res.metrics[m]
+        icon, word, (strong, soft, ink) = status_of(r)
         top = max(r.control_mean, r.treatment_mean) or 1
-        new_color = PALETTE["lime"] if r.is_significant and r.diff > 0 else (
-            PALETTE["peach"] if r.is_significant else "#cfc9bf")
-        groups.append(f"""
-        <div class="g"><div class="pair">
-          <div class="b" style="height:{78 * r.control_mean / top:.0f}%;background:{PALETTE['bar_old']}"><span>{fmt(r, r.control_mean)}</span></div>
-          <div class="b" style="height:{78 * r.treatment_mean / top:.0f}%;background:{new_color}"><span>{fmt(r, r.treatment_mean)}</span></div>
-        </div><div class="n">{html.escape(labels[m])}</div></div>""")
-    return f"""
-    <div class="ab-card ab-bars">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <div class="ab-title">Old vs new, side by side</div>
-        <div class="legend"><span><i style="background:{PALETTE['bar_old']}"></i>{html.escape(old)}</span>
-          <span><i style="background:{PALETTE['lime']}"></i>{html.escape(new)}</span></div>
-      </div>
-      <div class="bars">{''.join(groups)}</div>
-      <div class="ab-muted" style="font-size:.8rem">New-version bar is green when it's really better, peach when it's really worse, gray when it could be luck.</div>
-    </div>"""
-
-
-def _rows(res: ExperimentResult, labels: dict, order: list[str]) -> str:
-    out = []
-    for i, m in enumerate(order):
-        r = res.metrics[m]
-        role = "Main goal" if m == res.primary else "Must not drop" if m in res.guardrails else "Also measured"
-        if r.is_significant:
-            good = r.diff > 0
-            chip = (f'<span class="ab-pill" style="background:{"#e7ecc4" if good else "#fbe0cf"};'
-                    f'color:{"#4f5330" if good else "#9a4a22"}">{"▲" if good else "▼"} Real difference</span>')
-        else:
-            chip = '<span class="ab-pill" style="background:#efebe5;color:#8b867f">Could be luck</span>'
-        out.append(f"""
-        <div class="row">
-          <div class="ab-icon" style="background:{ICON_BG[i % len(ICON_BG)]}">{ICONS[i % len(ICONS)]}</div>
-          <div class="mid"><div class="t">{role}</div>
-            <div class="v">{html.escape(labels[m])}</div>
-            <div class="v" style="font-size:.95rem">{fmt(r, r.treatment_mean)} <small>new · {fmt(r, r.control_mean)} old</small></div></div>
-          <div class="r"><b>{r.relative_lift:+.1%}</b>{chip}</div>
+        role = ("Main goal" if m == res.primary else "Must not get worse" if m in res.guardrails
+                else "Also measured")
+        rows.append(f"""
+        <div class="ab-card mrow">
+          <div><div class="role">{role}</div><div class="name">{html.escape(labels[m])}</div></div>
+          <div>
+            <div class="hb"><span>Old</span><div class="tr"><div class="fl" style="width:{100 * r.control_mean / top:.1f}%;background:{OLD_BAR}"></div></div><span class="val">{fmt(r, r.control_mean)}</span></div>
+            <div class="hb"><span>New</span><div class="tr"><div class="fl" style="width:{100 * r.treatment_mean / top:.1f}%;background:{strong}"></div></div><span class="val">{fmt(r, r.treatment_mean)}</span></div>
+          </div>
+          <div class="res"><b>{lift(r)}</b>
+            <span class="ab-pill" style="background:{soft};color:{ink}">{icon} {word}</span></div>
         </div>""")
-    return f'<div class="ab-list">{"".join(out)}</div>'
+    return f'<div class="mlist">{"".join(rows)}</div>'
 
 
 def results(res: ExperimentResult, labels: dict, old: str, new: str) -> str:
     order = [res.primary, *[m for m in res.metrics if m != res.primary]]
+    dim = res.srm.is_mismatch
     return f"""
-    <div class="ab"><div class="ab-grid">
+    <div class="ab">
       {_hero(res, labels, old, new)}
-      {_side(res)}
-      {_diff(res, labels)}
-      {_bars(res, labels, order, old, new)}
-      {_rows(res, labels, order)}
-    </div></div>"""
+
+      <div class="ab-section">Why? Three checks, in order</div>
+      <div class="ab-section-sub">Each check only matters if the one before it passed.</div>
+      <div class="steps">
+        {_step1(res)}<div class="arrow">→</div>
+        {_step2(res, labels, dim)}<div class="arrow">→</div>
+        {_step3(res, labels, dim)}
+      </div>
+
+      <div class="ab-section">Every metric, old vs new</div>
+      <div class="ab-section-sub">The new bar is green when it's really better, red when it's really
+        worse, and gray when the gap could just be luck.</div>
+      {_metric_rows(res, labels, order, old, new)}
+      <div style="height:26px"></div>
+    </div>"""
