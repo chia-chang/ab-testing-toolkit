@@ -50,9 +50,11 @@ section[data-testid="stSidebar"] { background: #ece8e1 !important; border-right:
   box-shadow: 0 1px 2px rgba(40,30,10,.04), 0 10px 30px rgba(40,30,10,.06);
 }
 [data-testid="stSidebar"] h2 { font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: #8b867f; font-weight: 600; }
-[data-testid="stSidebar"] [role="radiogroup"] { gap: 8px; }
+[data-testid="stSidebar"] [role="radiogroup"] { gap: 8px; display: flex; flex-direction: column; align-items: stretch; width: 100%; }
+[data-testid="stSidebar"] .stRadio, [data-testid="stSidebar"] .stRadio > div { width: 100%; }
 [data-testid="stSidebar"] [role="radiogroup"] label {
-  background: #f1eee8; border-radius: 16px; padding: 10px 14px; width: 100%; margin: 0; transition: background .15s ease;
+  background: #f1eee8; border-radius: 16px; padding: 10px 14px; width: 100%; max-width: none; margin: 0;
+  box-sizing: border-box; display: flex; transition: background .15s ease;
 }
 [data-testid="stSidebar"] [role="radiogroup"] label:hover { background: #e9e5dd; }
 [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) { background: #1d1d1b; }
