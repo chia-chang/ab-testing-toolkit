@@ -184,8 +184,12 @@ def go(m: str) -> None:
 
 brand, nav = st.columns([1, 2.4], vertical_alignment="center")
 brand.html('<div class="brand"><span class="brand-mark ms">science</span>abkit<span class="brand-sub">A/B tests, explained</span></div>')
-mode = pills(nav, "Go to", list(NAV), key="mode", default=HOME, format_func=NAV.get,
-             label_visibility="collapsed")
+# The home page's own cards are the navigation there, so the tabs only appear on other pages.
+if st.session_state.get("mode", HOME) == HOME:
+    mode = HOME
+else:
+    mode = pills(nav, "Go to", list(NAV), key="mode", default=HOME, format_func=NAV.get,
+                 label_visibility="collapsed")
 
 if mode == HOME:
     st.html(app_ui.header(

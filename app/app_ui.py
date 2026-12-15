@@ -42,7 +42,12 @@ html, body, [class*="st-"], .stApp, .stMarkdown, button, input, textarea, select
 .stApp { background: #ece8e1; }
 header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stToolbar"], [data-testid="stDecoration"] { display: none; }
-.block-container { padding-top: 2.2rem; max-width: 1180px; }
+/* Streamlit's top bar (60px, above everything) holds Share/menu buttons on Streamlit Cloud.
+   Start the page below it so it can't swallow clicks on our tabs, and let clicks
+   through its empty parts. */
+.block-container { padding-top: 4.6rem; max-width: 1180px; }
+header[data-testid="stHeader"] { pointer-events: none; }
+header[data-testid="stHeader"] button, header[data-testid="stHeader"] a, header[data-testid="stHeader"] [data-testid="stToolbar"] { pointer-events: auto; }
 
 section[data-testid="stSidebar"] { background: #ece8e1 !important; border-right: none !important; box-shadow: none !important; }
 [data-testid="stSidebar"] > div:first-child {
