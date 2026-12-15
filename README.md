@@ -23,7 +23,10 @@ Give it a table with one row per user and get back a report a product manager ca
 
 **Try it live:** https://ab-testing-toolkit-tqnrrrosz6h9xskazpknys.streamlit.app/
 
-Built for someone who has never run an A/B test. It covers both ends of a test:
+Built for someone who has never run an A/B test. The home page asks one question, *what do
+you want to do?*, and tabs at the top switch between the three answers:
+
+![Home page: plan a test, analyze results, or see an example](docs/img/app_home.png)
 
 **1 · Plan a test (before launch).** *How long should this test run?* Enter today's conversion
 rate, the smallest change worth detecting (as a relative % or in percentage points, with a
@@ -49,7 +52,7 @@ in a "Technical details" section for analysts. Ways to bring data in:
   Type those four numbers in and get the same fairness check, significance test and
   Bayesian view (CUPED and bootstrap need per-user data, so they're skipped).
 
-Your own decision rules live under *Advanced settings*: the planned split (the fairness check
+Your own decision rules sit in an optional *Decision rules* panel above the result: the planned split (the fairness check
 compares against it), the significance level, metrics that must not get worse, and the
 **smallest improvement worth shipping**, so a real but trivial win reads "Not worth shipping".
 

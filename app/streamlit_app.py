@@ -1,6 +1,8 @@
 """abkit web app: plan an A/B test, then read its result in plain words.
 
-The page is built for someone who has never run an A/B test. Three modes:
+The page is built for someone who has never run an A/B test.
+
+A home page asks what you want to do; tabs at the top switch between:
 
 * **Plan a test**: how many people and days a test needs (plan_page.py).
 * **Analyze results**: upload a CSV or type in totals, get one answer and the
@@ -147,7 +149,7 @@ Yes/no columns can be written as `yes`/`no`, `TRUE`/`FALSE` or `1`/`0`.
 
 The app adds the rows up per version. Only yes/no outcomes (counts) can be analysed this way.
 
-**Only have four numbers?** Pick *Type in totals* in the sidebar.
+**Only have four numbers?** Pick *Just the totals* above.
 """
 
 # Streamlit forgets a widget's value once the widget isn't drawn. Writing these keys back on
@@ -164,58 +166,79 @@ def reset_totals() -> None:
         st.session_state[k] = v
 
 
-# ---------------------------------------------------------------------- sidebar
+# ------------------------------------------------------------------ navigation
 
 st.html(app_ui.CSS)
 
-with st.sidebar:
-    st.header("What do you want to do?")
-    mode = st.radio(
-        "mode", [PLAN, ANALYZE, EXAMPLES], index=2, key="mode", label_visibility="collapsed",
-        format_func={PLAN: "📐  Plan a test", ANALYZE: "📊  Analyze my results", EXAMPLES: "✨  Examples"}.get,
-    )
-    st.caption({
-        PLAN: "Before launch: how many people and days you need.",
-        ANALYZE: "After the test: is the new version better?",
-        EXAMPLES: "See a finished analysis on real data.",
-    }[mode])
+HOME = "Home"
+NAV = {HOME: "🏠 Home", PLAN: "📐 Plan a test", ANALYZE: "📊 Analyze results", EXAMPLES: "✨ Examples"}
+EXAMPLE_TABS = {"cookie": "🎮 Mobile game", "hillstrom": "✉️ Marketing email", "shop": "🛒 Checkout (simulated)"}
+st.session_state.setdefault("mode", HOME)
+st.session_state.setdefault("example", "cookie")
+st.session_state.setdefault("analyze_source", UPLOAD)
 
-    if mode == ANALYZE:
-        source = st.radio("Your data", [UPLOAD, TOTALS], key="analyze_source",
-                          format_func={UPLOAD: "Upload a CSV", TOTALS: "Type in totals"}.get)
-    elif mode == EXAMPLES:
-        source = st.radio("Example", list(PRESETS), key="example",
-                          format_func=lambda k: PRESETS[k]["title"])
-    else:
-        source = None
-    advanced = st.expander("Advanced settings") if mode != PLAN else None
+
+def go(m: str) -> None:
+    st.session_state["mode"] = m
+
+
+brand, nav = st.columns([1, 2.4], vertical_alignment="center")
+brand.html('<div class="brand">🧪 abkit<span>A/B tests, explained</span></div>')
+mode = nav.segmented_control("Go to", list(NAV), key="mode", format_func=NAV.get,
+                             label_visibility="collapsed") or HOME
+
+if mode == HOME:
+    st.html(app_ui.header(
+        "What do you want to do?",
+        "An A/B test shows two versions of something to different people and checks which works "
+        "better. Pick where you are:",
+    ))
+    cards = [
+        (PLAN, "📐", "Plan a test", "Find out how many people and how many days you need, before you launch.",
+         "Before the test"),
+        (ANALYZE, "📊", "Analyze my results", "Upload a file or type in four numbers. Get a plain answer: "
+         "ship it or not, and why.", "After the test"),
+        (EXAMPLES, "✨", "See an example", "Explore finished analyses of real tests, like a mobile game "
+         "and a marketing email.", "Just curious"),
+    ]
+    for col, (m, icon, title, text, when) in zip(st.columns(3), cards):
+        with col.container(border=True):
+            st.html(app_ui.landing_card(icon, title, text, when))
+            st.button("Start →", key=f"go_{m}", on_click=go, args=(m,), width="stretch")
+    st.stop()
 
 if mode == PLAN:
     render_plan()
     st.stop()
 
+if mode == ANALYZE:
+    st.html(app_ui.header(
+        "Analyze your results",
+        "Your data stays in this session and isn't stored anywhere.",
+    ))
+    source = st.segmented_control(
+        "How do you have your results?", [UPLOAD, TOTALS], key="analyze_source",
+        format_func={UPLOAD: "📄 A CSV file", TOTALS: "🔢 Just the totals (4 numbers)"}.get,
+    ) or UPLOAD
+else:
+    source = st.segmented_control("Pick an example", list(PRESETS), key="example",
+                                  format_func=EXAMPLE_TABS.get, label_visibility="collapsed") or "cookie"
+
 preset: dict = dict(PRESETS.get(source, {}))
 fixed_columns = source in PRESETS  # column choices hidden: they're part of the dataset
 
-if mode == EXAMPLES:
-    st.html('<div class="ab note" style="margin:0 0 18px">👋<div><b>New here?</b> This is a finished '
-            'analysis of a real test. Pick <b>Plan a test</b> in the sidebar before you launch, or '
-            '<b>Analyze</b> to check your own results.</div></div>')
-
 if source in PRESETS:
     df = load_preset(source)
+    st.html(app_ui.header("Did the change work?", preset["blurb"], chip=preset.get("chip")))
 
 # ------------------------------------------------------------- totals: no file needed
 
 if source == TOTALS:
-    st.html(app_ui.header(
-        "Analyse your A/B test from totals",
-        "No file needed. If your tool only shows how many people were in each version and how "
-        "many of them converted, type those numbers in.",
-    ))
     for k, v in TOTALS_DEFAULTS.items():
         st.session_state.setdefault(k, v)
     with st.container(border=True):
+        st.caption("If your tool only shows how many people saw each version and how many of them "
+                   "converted, type those numbers in.")
         st.markdown("##### ① What did you measure?")
         metric_label = st.text_input("Name of the yes/no outcome", key="t_metric",
                                      help="E.g. bought something, clicked, signed up.") or "Converted"
@@ -264,11 +287,6 @@ if source == TOTALS:
 # ------------------------------------------------------------- upload: guided setup
 
 if source == UPLOAD:
-    st.html(app_ui.header(
-        "Analyse your own A/B test",
-        "Upload a CSV, check the columns, read the answer. Your file stays in this session and "
-        "isn't stored anywhere.",
-    ))
     with st.container(border=True):
         st.markdown("##### ① Upload your data")
         st.caption("A CSV where one column says which version each row belongs to. "
@@ -379,28 +397,29 @@ if fixed_columns:
 cols = list(df.columns)
 metrics = {m: (preset.get("metrics", {}).get(m) or guess_kind(df[m].astype(float))) for m in metric_names}
 
-with advanced:
-    st.markdown("**Your decision rules**")
-    min_lift = st.number_input(
+with st.expander("⚙️ Decision rules (optional, sensible defaults are already set)"):
+    rl, rr = st.columns(2)
+    min_lift = rl.number_input(
         "Smallest improvement worth shipping (%)", min_value=0.0, max_value=100.0, value=0.0, step=0.5,
         help="Relative change. A real but tiny win below this reads 'Not worth shipping'. 0 = any real win.",
+        key="min_lift",
     ) / 100
-    alpha = st.segmented_control(
+    alpha = rr.segmented_control(
         "Significance level α (smaller = stricter)", list(ALPHAS), default=0.05,
         format_func=ALPHAS.get, key="alpha",
     ) or 0.05
-    guardrails = st.multiselect(
+    guardrails = rr.multiselect(
         "Must not get worse", [m for m in metric_names if m != primary],
         default=[g for g in preset.get("guardrails", []) if g in metric_names and g != primary],
         help="If one of these gets significantly worse, the answer is 'don't ship'.",
     )
-    st.markdown("**Your test setup**")
-    planned_share = st.number_input(
+    planned_share = rl.number_input(
         "Planned share in the new version (%)", min_value=1, max_value=99, value=50, step=5,
         help="The fairness check compares the real split with this. Most tests use 50%.",
+        key="planned_share",
     ) / 100
     cov_options = [c for c in cols if c not in (group_col, *metric_names)]
-    covariates = st.multiselect(
+    covariates = rr.multiselect(
         "Data from before the test (for CUPED)", cov_options,
         default=[c for c in preset.get("covariates", []) if c in cov_options],
         help="E.g. each user's spending last month. Never use anything measured during the test.",
@@ -445,9 +464,9 @@ except (ValueError, KeyError) as e:
 
 # ------------------------------------------------------------------------ results
 
-if source in PRESETS:
-    st.html(app_ui.header("Did the change work?", preset["blurb"], chip=preset.get("chip")))
-else:
+if source not in PRESETS:
     st.markdown("##### ③ Your results")
 st.html(app_ui.results(res, labels, old_name, new_name))
+with st.expander(f"📋 Every metric, old vs new ({len(res.metrics)})"):
+    st.html(app_ui.metric_details(res, labels, old_name, new_name))
 render_technical(res, data)

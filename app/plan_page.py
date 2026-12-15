@@ -29,9 +29,8 @@ def _recommended(stat_days: int, min_days: int, full_weeks: bool) -> int:
 def render_plan() -> None:
     st.html(app_ui.header(
         "How long should this test run?",
-        "Estimate the sample size **before** you launch, so the result can actually settle the "
-        "decision. A test that's too small usually ends in “no clear winner” even when the "
-        "change really works.",
+        "Answer three questions and get the number of people and days you need. A test that's too "
+        "small usually ends in “no clear winner”, even when the change works.",
     ))
 
     goal = st.segmented_control(
@@ -41,52 +40,47 @@ def render_plan() -> None:
     deadline_mode = goal == "I have a deadline"
 
     with st.container(border=True):
-        st.markdown("##### ① Your main goal today")
-        c1, c2 = st.columns(2)
-        baseline_pct = c1.number_input("Current conversion rate (%)", min_value=0.01, max_value=99.99,
-                                       value=10.0, step=0.5, key="plan_base")
+        c1, c2, c3 = st.columns(3)
+        baseline_pct = c1.number_input("① Conversion rate today (%)", min_value=0.01, max_value=99.99,
+                                       value=10.0, step=0.5, key="plan_base",
+                                       help="Out of every 100 people, how many do the thing you care about?")
         baseline = baseline_pct / 100
-        c1.caption(f"Today about {baseline_pct:g} in every 100 people convert.")
 
         if not deadline_mode:
-            kind = c2.radio("Smallest change worth detecting, as…",
-                            ["Relative %", "Percentage points"], horizontal=True, key="plan_kind")
+            kind = c2.segmented_control("② Smallest change worth catching", ["Relative %", "Percentage points"],
+                                        default="Relative %", key="plan_kind") or "Relative %"
             if kind == "Relative %":
                 rel = c2.number_input("Relative change (%)", min_value=0.1, value=10.0, step=1.0,
-                                      key="plan_rel") / 100
+                                      key="plan_rel", label_visibility="collapsed") / 100
                 target = baseline * (1 + rel)
             else:
                 pp = c2.number_input("Change in percentage points", min_value=0.01, value=1.0, step=0.1,
-                                     key="plan_pp") / 100
+                                     key="plan_pp", label_visibility="collapsed") / 100
                 target = baseline + pp
                 rel = pp / baseline
             if target >= 1:
                 c2.error("That would push the rate past 100%. Pick a smaller change.")
                 st.stop()
-            c2.caption(f"{baseline:.1%} → {target:.2%}, i.e. {(target - baseline) * 100:+.2f} pp "
-                       f"({rel:+.1%} relative).")
+            c2.caption(f"{baseline:.1%} → {target:.2%} ({(target - baseline) * 100:+.2f} pp, {rel:+.1%} relative)")
         else:
-            days_available = c2.number_input("Days you can run the test", min_value=1, value=14, step=1,
+            days_available = c2.number_input("② Days you can run the test", min_value=1, value=14, step=1,
                                              key="plan_deadline")
+        daily = c3.number_input("③ People per day", min_value=1, value=5000, step=500, key="plan_daily",
+                                help="New people who could enter the test each day. Not page views.")
 
-        st.markdown("##### ② Your traffic")
-        t1, t2, t3 = st.columns(3)
-        daily = t1.number_input("Eligible people per day", min_value=1, value=5000, step=500, key="plan_daily",
-                                help="New people who could be put into the test each day. Not page views.")
-        traffic = t2.number_input("Share of them in the test (%)", min_value=1, max_value=100, value=100,
-                                  step=5, key="plan_traffic") / 100
-        share = t3.number_input("Share of test users who see the new version (%)", min_value=1,
-                                max_value=99, value=50, step=5, key="plan_share") / 100
-
-        with st.expander("Statistical settings"):
-            s1, s2, s3 = st.columns(3)
-            alpha = s1.segmented_control("Significance level α (smaller = stricter)", list(ALPHAS),
+        with st.expander("More options"):
+            o1, o2, o3 = st.columns(3)
+            traffic = o1.number_input("Share of daily people in the test (%)", min_value=1, max_value=100,
+                                      value=100, step=5, key="plan_traffic") / 100
+            share = o1.number_input("Share of test users on the new version (%)", min_value=1,
+                                    max_value=99, value=50, step=5, key="plan_share") / 100
+            alpha = o2.segmented_control("Significance level α (smaller = stricter)", list(ALPHAS),
                                          default=0.05, format_func=ALPHAS.get, key="plan_alpha") or 0.05
-            power = s2.segmented_control("Power", [0.8, 0.9], default=0.8,
+            power = o2.segmented_control("Power", [0.8, 0.9], default=0.8,
                                          format_func=lambda x: f"{x:.0%}", key="plan_power") or 0.8
-            s2.caption(f"If the change really works, a {power:.0%} chance the test catches it.")
-            min_days = s3.number_input("Minimum run (days)", min_value=1, value=7, key="plan_min_days")
-            full_weeks = s3.checkbox("Round up to full weeks", value=True, key="plan_weeks",
+            o2.caption(f"If the change really works, a {power:.0%} chance the test catches it.")
+            min_days = o3.number_input("Minimum run (days)", min_value=1, value=7, key="plan_min_days")
+            full_weeks = o3.checkbox("Round up to full weeks", value=True, key="plan_weeks",
                                      help="Behaviour differs by weekday; full weeks avoid a lopsided sample.")
 
     in_test_per_day = daily * traffic
@@ -159,8 +153,10 @@ def render_plan() -> None:
                      "Days of traffic": d,
                      "Recommended days": _recommended(d, min_days, full_weeks)})
 
-    st.markdown("#### Smaller changes need much bigger tests")
-    a, b = st.columns([1.5, 1])
+    _notes(baseline)
+    exp = st.expander("📈 How the numbers change for smaller or bigger changes")
+    exp.caption("Smaller changes need much bigger tests.")
+    a, b = exp.columns([1.5, 1])
     a.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
     xs = [x / 100 for x in range(3, 41)]
     ys = []
@@ -181,8 +177,6 @@ def render_plan() -> None:
                                  gridcolor="#ebe6de"),
                       yaxis=dict(title="Days of traffic", gridcolor="#ebe6de", rangemode="tozero"))
     b.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
-
-    _notes(baseline)
 
     md = f"""# Experiment plan
 
@@ -221,14 +215,8 @@ guide, not a guarantee.*
 
 
 def _notes(baseline: float) -> None:
-    notes = [
-        "**Decide once, at the planned end.** Checking every day and stopping when it looks good "
-        "makes false wins far more likely. This is a fixed-length plan; stopping early safely needs "
-        "a sequential method.",
-        "**Power covers the main goal only.** Guardrail metrics may not have enough people to show "
-        "small changes.",
-    ]
+    text = ("⏱️ **Decide once, at the planned end.** Stopping early because it looks good makes false "
+            "wins far more likely. This plan covers the main goal only.")
     if baseline < 0.01 or baseline > 0.99:
-        notes.append("**Very low or very high rates** make the approximation used here less reliable; "
-                     "add a safety margin.")
-    st.markdown("\n".join(f"- {n}" for n in notes))
+        text += " Rates this extreme make the estimate rougher, so add a safety margin."
+    st.markdown(text)

@@ -61,10 +61,25 @@ section[data-testid="stSidebar"] { background: #ece8e1 !important; border-right:
 [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) p { color: #faf8f5; }
 [data-testid="stSidebar"] [data-baseweb="radio"] > div:first-child { display: none; }
 [data-testid="stSidebar"] [class*="st-key-"], [data-testid="stSidebar"] [class*="st-key-"] .stRadio { width: 100%; }
+[data-testid="stButtonGroup"] > div, [data-testid="stButtonGroup"] [role="radiogroup"], [data-testid="stButtonGroup"] [data-baseweb="button-group"] { flex-wrap: wrap !important; row-gap: 6px; }
 [data-testid="stButtonGroup"] button { border-radius: 999px !important; margin-right: 6px; border-color: #ddd7cd; background: #faf8f5; }
 [data-testid="stButtonGroup"] button[aria-checked="true"], [data-testid="stButtonGroup"] button[kind*="Active"] {
   background: #1d1d1b !important; border-color: #1d1d1b !important; }
 [data-testid="stButtonGroup"] button[aria-checked="true"] p, [data-testid="stButtonGroup"] button[kind*="Active"] p { color: #faf8f5 !important; }
+/* No sidebar: navigation lives at the top of the page. */
+section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stExpandSidebarButton"] { display: none !important; }
+.brand { font-weight: 700; font-size: 1.05rem; letter-spacing: -.01em; color: #1d1d1b; padding-top: 6px; }
+.brand span { color: #8b867f; font-weight: 500; font-size: .85rem; margin-left: 6px; }
+.land { padding: 6px 4px 2px; }
+.land-icon { width: 52px; height: 52px; border-radius: 16px; background: #ece8e1; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; }
+.land-when { margin-top: 18px; font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: #8b867f; font-weight: 600; }
+.land h3 { font-size: 1.35rem; font-weight: 600; margin: 4px 0 6px; }
+.land p { color: #6f6a62; font-size: .95rem; line-height: 1.5; min-height: 4.4em; margin: 0; }
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .land) { background: #faf8f5; border: none !important;
+  box-shadow: 0 1px 2px rgba(40,30,10,.04), 0 10px 30px rgba(40,30,10,.06); border-radius: 28px; padding: 22px; }
+[class*="st-key-go_"] button { background: #1d1d1b; border-color: #1d1d1b; border-radius: 999px; }
+[class*="st-key-go_"] button p { color: #faf8f5; font-weight: 600; }
+[class*="st-key-go_"] button:hover { background: #3a3935; border-color: #3a3935; }
 /* Second-level choices (which example, which kind of data): quieter than the main mode. */
 .st-key-example [role="radiogroup"] label, .st-key-analyze_source [role="radiogroup"] label {
   background: transparent; border: 1px solid #e3ded5; padding: 8px 12px; }
@@ -404,25 +419,38 @@ def plan_answer(title: str, text: str, tone: tuple[str, str, str],
 
 
 def results(res: ExperimentResult, labels: dict, old: str, new: str) -> str:
-    order = [res.primary, *[m for m in res.metrics if m != res.primary]]
+    """The answer and the three checks behind it: everything a first-time reader needs."""
     dim = res.srm.is_mismatch
     return f"""
     <div class="ab">
       {_hero(res, labels, old, new)}
-
       <div class="ab-section">Why? Three checks, in order</div>
-      <div class="ab-section-sub">Each check only matters if the one before it passed.</div>
       <div class="steps">
         {_step1(res)}<div class="arrow">→</div>
         {_step2(res, labels, dim)}<div class="arrow">→</div>
         {_step3(res, labels, dim)}
       </div>
+    </div>"""
 
-      <div class="ab-section">Every metric, old vs new</div>
-      <div class="ab-section-sub">The new bar is green when it's really better, red when it's really
-        worse, and gray when the gap could just be luck. Only the main goal decides: with several
-        metrics, one can look different by luck alone.</div>
+
+def metric_details(res: ExperimentResult, labels: dict, old: str, new: str) -> str:
+    """Every metric, old vs new (shown on request, below the answer)."""
+    order = [res.primary, *[m for m in res.metrics if m != res.primary]]
+    return f"""
+    <div class="ab">
+      <div class="ab-section-sub" style="margin-top:0">Green = really better, red = really worse,
+        gray = could be luck. Only the main goal decides: with several metrics, one can look
+        different by luck alone.</div>
       {_metric_rows(res, labels, order, old, new)}
       {_cuped_note(res, labels)}
-      <div style="height:26px"></div>
+    </div>"""
+
+
+def landing_card(icon: str, title: str, text: str, when: str) -> str:
+    return f"""
+    <div class="ab land">
+      <div class="land-icon">{icon}</div>
+      <div class="land-when">{html.escape(when)}</div>
+      <h3>{html.escape(title)}</h3>
+      <p>{html.escape(text)}</p>
     </div>"""

@@ -58,7 +58,7 @@ def test_minimum_worthwhile_lift():
     at.session_state["mode"] = "Analyze"
     at.session_state["analyze_source"] = "totals"
     at.run()
-    at.sidebar.number_input[0].set_value(20.0).run()
+    at.number_input(key="min_lift").set_value(20.0).run()
     assert not at.exception
     assert "Not worth shipping" in _html(at)
 
@@ -91,8 +91,18 @@ def test_broken_split_marks_steps_as_reference_only():
     at.session_state["mode"] = "Examples"
     at.session_state["example"] = "shop"
     at.run()
-    at.sidebar.number_input[1].set_value(40).run()
+    at.number_input(key="planned_share").set_value(40).run()
     assert not at.exception
     page = _html(at)
     assert "For reference only" in page
     assert "Very sure" not in page
+
+
+def test_home_page_offers_three_paths():
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception
+    page = _html(at)
+    for title in ("Plan a test", "Analyze my results", "See an example"):
+        assert title in page
+    at.button(key="go_Plan").click().run()
+    assert "14,751" in _html(at)
