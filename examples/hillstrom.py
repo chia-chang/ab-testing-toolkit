@@ -4,21 +4,19 @@ Compares customers who got the men's merchandise email against customers who
 got no email, using what we knew about each customer *before* the campaign
 (recency, past spend, channel, ...) as CUPED covariates.
 
-    python scripts/fetch_hillstrom.py
-    python examples/hillstrom.py
+    python examples/hillstrom.py   # downloads the data on first run
 """
 
 from pathlib import Path
 
-import pandas as pd
-
 from abkit import analyze
+from abkit.datasets import load_hillstrom
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def main() -> None:
-    df = pd.read_csv(ROOT / "data" / "hillstrom.csv")
+    df = load_hillstrom(ROOT / "data")
     df = df[df["segment"].isin(["No E-Mail", "Mens E-Mail"])]
 
     result = analyze(

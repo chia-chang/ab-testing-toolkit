@@ -17,23 +17,32 @@ by one outlier, or a decision based on whichever of ten metrics happened to look
 
 Give it a table with one row per user and get back a report a product manager can read.
 
-## Quick start
+![The abkit web app analysing the Cookie Cats experiment](docs/img/app_overview.png)
+
+## Web app
+
+Pick a demo experiment or upload your own CSV, choose the metrics, and get the decision,
+an effect chart, the plain-language report, the Bayesian view, and the CUPED comparison.
+
+```bash
+pip install -e ".[app]"
+streamlit run app/streamlit_app.py
+```
+
+## Quick start (Python)
 
 ```bash
 pip install -e ".[dev]"
-python scripts/fetch_cookie_cats.py   # downloads the demo dataset
-python examples/cookie_cats.py        # writes docs/cookie_cats_report.md
-
-python scripts/fetch_hillstrom.py
-python examples/hillstrom.py          # writes docs/hillstrom_report.md
+python examples/cookie_cats.py        # downloads the data, writes docs/cookie_cats_report.md
+python examples/hillstrom.py          # downloads the data, writes docs/hillstrom_report.md
 python examples/cuped_simulation.py   # CUPED power demo, no download needed
 ```
 
 ```python
-import pandas as pd
 from abkit import analyze
+from abkit.datasets import load_cookie_cats
 
-df = pd.read_csv("data/cookie_cats.csv")
+df = load_cookie_cats()   # or pd.read_csv("your_experiment.csv")
 result = analyze(
     df,
     group_col="version",
@@ -116,6 +125,8 @@ CUPED is only as good as the covariates you feed it.
 | [`bayes.py`](src/abkit/bayes.py) | Beta-Binomial and normal posteriors: probability of being better, credible interval, expected loss |
 | [`experiment.py`](src/abkit/experiment.py) | `analyze()`: validation, SRM, per-metric tests, robustness checks, and the decision rule |
 | [`report.py`](src/abkit/report.py) | Plain-language Markdown report |
+| [`datasets.py`](src/abkit/datasets.py) | Demo data loaders (downloaded on first use) and the CUPED simulation |
+| [`app/streamlit_app.py`](app/streamlit_app.py) | Interactive web app |
 
 ### How the decision is made
 
@@ -153,7 +164,8 @@ Why each piece works the way it does: [design decisions](docs/design-decisions.m
 - [x] Bayesian view: probability the treatment is better, and expected loss
 - [x] CUPED variance reduction, with a Hillstrom demo and a power simulation
 - [ ] Sequential testing: check results every day without inflating false positives
-- [ ] Interactive web app: upload a CSV, get the report
+- [x] Interactive web app: upload a CSV, get the report
+- [ ] Deploy the web app publicly
 - [ ] More demos (Criteo uplift)
 - [ ] A real A/B test on my own portfolio site, analysed with this tool
 

@@ -11,28 +11,18 @@ heavy buyers). The treatment truly raises spend by 2%.
 """
 
 import numpy as np
-import pandas as pd
 
 from abkit import analyze
 from abkit.cuped import cuped_adjust
+from abkit.datasets import simulate_shop
 from abkit.inference import welch_ttest
 
 TRUE_LIFT = 0.02
 
 
-def simulate(n_per_group: int, rng: np.random.Generator) -> pd.DataFrame:
-    n = 2 * n_per_group
-    group = np.repeat(["control", "treatment"], n_per_group)
-    # Each customer's underlying taste for spending, stable over time.
-    habit = rng.lognormal(mean=3.0, sigma=0.6, size=n)
-    pre_spend = habit * rng.lognormal(0, 0.3, n)        # month before the test
-    spend = habit * rng.lognormal(0, 0.3, n)            # during the test
-    spend = spend * np.where(group == "treatment", 1 + TRUE_LIFT, 1.0)
-    return pd.DataFrame({"group": group, "pre_spend": pre_spend, "spend": spend})
-
-
 def main() -> None:
     rng = np.random.default_rng(2026)
+    simulate = lambda n, rng: simulate_shop(n, TRUE_LIFT, seed=rng)  # noqa: E731
 
     print("=== One experiment, 10,000 customers per group ===\n")
     df = simulate(10_000, rng)

@@ -7,21 +7,19 @@ whether players come back?
 
 Run from the repo root:
 
-    python scripts/fetch_cookie_cats.py
-    python examples/cookie_cats.py
+    python examples/cookie_cats.py   # downloads the data on first run
 """
 
 from pathlib import Path
 
-import pandas as pd
-
 from abkit import analyze
+from abkit.datasets import load_cookie_cats
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def main() -> None:
-    df = pd.read_csv(ROOT / "data" / "cookie_cats.csv")
+    df = load_cookie_cats(ROOT / "data")
 
     result = analyze(
         df,
