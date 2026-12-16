@@ -28,9 +28,10 @@ you want to do?*, and tabs at the top switch between the three answers:
 
 ![Home page: plan a test, analyze results, or see an example](docs/img/app_home.png)
 
-**1 · Plan a test (before launch).** *How long should this test run?* Enter today's conversion
-rate, the smallest change worth detecting (as a relative % or in percentage points, with a
-live translation between the two), daily traffic and the split. The app answers with people per
+**1 · Plan a test (before launch).** *How long should this test run?* Pick a rate (sign-ups)
+or an average (spend per person), then enter today's value, the smallest change worth detecting (as a relative % or in percentage points, with a
+live translation between the two), daily traffic and the split. If you have pre-test data, a
+correlation setting applies CUPED's saving to the plan. The app answers with people per
 version and days to run, rounded up to full weeks, plus a table and curve showing how fast the
 requirement grows for smaller changes. In reverse, *I have a deadline* tells you the smallest
 change your traffic can detect in the days you have. The plan, including a stopping rule,
@@ -59,7 +60,8 @@ compares against it), the significance level, metrics that must not get worse, a
 **3 · Examples.** Two real datasets and one simulation, ready to explore.
 
 Guard rails built into the page: if the split is broken, steps 2 and 3 are marked "for
-reference only" instead of sounding confident; every result reminds you to decide once, at the
+reference only" and the Bayesian "how sure" number is hidden instead of sounding confident;
+invalid inputs replace the answer with a specific message rather than leaving an old one on screen; every result reminds you to decide once, at the
 planned end date; and the page fades while it recalculates, so you never read a stale answer.
 
 ```bash
@@ -256,7 +258,7 @@ pytest -q
 - [ ] Sequential testing: check results every day without inflating false positives
 - [ ] More than two versions (A/B/n), with corrections for multiple comparisons
 - [ ] One-sided and non-inferiority tests ("at least not worse")
-- [ ] Plan mode for averages (revenue, time on site), not just conversion rates
+- [x] Plan mode for averages (revenue, time on site) and CUPED, not just conversion rates
 - [ ] Share a result as a PDF or a link
 - [ ] More demos (Criteo uplift)
 - [ ] A real A/B test on my own portfolio site, analysed with this tool

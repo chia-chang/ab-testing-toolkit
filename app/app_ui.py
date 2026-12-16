@@ -326,7 +326,7 @@ def _step1(res: ExperimentResult) -> str:
     s = res.srm
     a, b = s.observed_ratios
     icon, colours, ans, txt = {
-        "ok": ("✓", GOOD, "Yes", "Users were split evenly between the two versions, as planned."),
+        "ok": ("✓", GOOD, "Yes", f"Users were split {a:.0%} / {b:.0%}, matching the plan."),
         "warning": ("!", WARN, "Mostly", "The split is a little uneven. Worth a quick check, but not "
                                          "enough to throw the results out."),
         "mismatch": ("✕", BAD, "No", "One group got far more users than planned, so something likely "
@@ -396,8 +396,17 @@ def _step3(res: ExperimentResult, labels: dict, dim: bool) -> str:
     icon = "✓" if colours is GOOD else "▼" if colours is BAD else "–"
     sure = "Very sure" if val >= 0.95 else "Fairly sure" if val >= 0.8 else "Not sure"
     if dim:
-        sure, colours, icon = "Can't say", NEUTRAL, "–"
-        strong = NEUTRAL[0]
+        # A broken split makes the probability meaningless; showing "96%" would invite
+        # exactly the overconfidence the split check exists to prevent.
+        return f"""
+    <div class="ab-card step dim">
+      <div class="top"><span class="num">STEP 3</span>{_badge("–", NEUTRAL)}</div>
+      {UNRELIABLE}
+      <h3>How sure are we?</h3>
+      <div class="ans">Not interpretable</div>
+      <div class="txt">Until the split is fixed, any “chance the new version is better” would be
+        misleading, so it isn't shown.</div>
+    </div>"""
     ring = (f'<div class="ring" style="background:conic-gradient({strong} {360 * max(val, .02):.0f}deg, '
             f'#eee9e2 0)"><div class="v">{pct(val)}</div></div>')
     return f"""
@@ -447,13 +456,13 @@ def _cuped_note(res: ExperimentResult, labels: dict) -> str:
 
 
 def plan_answer(title: str, text: str, tone: tuple[str, str, str],
-                stats: list[tuple[str, str]] | None = None) -> str:
+                stats: list[tuple[str, str]] | None = None, chip: str = "The plan") -> str:
     strong = tone[0]
     stats_html = "".join(f"<div><b>{v}</b><span>{html.escape(k)}</span></div>" for v, k in (stats or []))
     return f"""
     <div class="ab"><div class="ab-card hero" style="background:linear-gradient(135deg, {strong}ee 0%, {strong} 100%)">
       <div class="blob"></div>
-      <div><span class="ab-pill chip">The plan</span><h2 style="font-size:2.1rem">{html.escape(title)}</h2>
+      <div><span class="ab-pill chip">{html.escape(chip)}</span><h2 style="font-size:2.1rem">{html.escape(title)}</h2>
         <div class="q">{html.escape(text)}</div></div>
       <div class="stats">{stats_html}</div>
     </div></div>"""

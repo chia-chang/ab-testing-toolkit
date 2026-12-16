@@ -116,8 +116,9 @@ def render_technical(res: ExperimentResult, data: pd.DataFrame) -> None:
 
         with tabs[2]:
             if not res.cuped:
-                st.info("Add pre-experiment columns in the sidebar to use CUPED. "
-                        "Try the *Online shop* demo to see it in action.")
+                st.info("CUPED needs one row per person plus data from before the test (e.g. last "
+                        "month's spending). Pick those columns under *Decision rules*, or open the "
+                        "*Checkout (simulated)* example to see it in action.")
             else:
                 st.markdown("CUPED subtracts the part of each metric that was **predictable before "
                             "the test**, so the remaining comparison is less noisy.")

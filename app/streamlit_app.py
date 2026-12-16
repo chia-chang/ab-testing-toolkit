@@ -250,11 +250,11 @@ if source == TOTALS:
         c_old, c_new = st.columns(2)
         with c_old:
             old_name = st.text_input("Old version name", key="t_old")
-            n_old = st.number_input("People who saw it", min_value=1, step=100, key="t_n_old")
+            n_old = st.number_input("People who saw it", min_value=0, step=100, key="t_n_old")
             k_old = st.number_input(f"…of whom: {metric_label.lower()}", min_value=0, step=10, key="t_k_old")
         with c_new:
             new_name = st.text_input("New version name", key="t_new")
-            n_new = st.number_input("People who saw it", min_value=1, step=100, key="t_n_new")
+            n_new = st.number_input("People who saw it", min_value=0, step=100, key="t_n_new")
             k_new = st.number_input(f"…of whom: {metric_label.lower()}", min_value=0, step=10, key="t_k_new")
         st.button("Reset to example numbers", on_click=reset_totals)
         st.caption("With totals only, the fairness check, the significance test and the Bayesian view "
@@ -410,23 +410,29 @@ with st.expander("Decision rules (optional, sensible defaults are already set)")
     ) / 100
     alpha = pills(rr, "Significance level α (smaller = stricter)", list(ALPHAS), key="alpha", default=0.05,
                   format_func=ALPHAS.get)
+    guard_options = [m for m in metric_names if m != primary]
     guardrails = rr.multiselect(
-        "Must not get worse", [m for m in metric_names if m != primary],
-        default=[g for g in preset.get("guardrails", []) if g in metric_names and g != primary],
+        "Must not get worse", guard_options,
+        default=[g for g in preset.get("guardrails", []) if g in guard_options],
         help="If one of these gets significantly worse, the answer is 'don't ship'.",
-    )
+    ) if guard_options else []
     planned_share = rl.number_input(
-        "Planned share in the new version (%)", min_value=1, max_value=99, value=50, step=5,
+        "Planned share in the new version (%)", min_value=0, max_value=100, value=50, step=5,
         help="The fairness check compares the real split with this. Most tests use 50%.",
         key="planned_share",
     ) / 100
     cov_options = [c for c in cols if c not in (group_col, *metric_names)]
+    # Options that can't apply (one metric, or totals with no per-person data) are hidden, not shown empty.
     covariates = rr.multiselect(
         "Data from before the test (for CUPED)", cov_options,
         default=[c for c in preset.get("covariates", []) if c in cov_options],
         help="E.g. each user's spending last month. Never use anything measured during the test.",
-        disabled=not cov_options,
-    )
+    ) if cov_options else []
+
+if not 0 < planned_share < 1:
+    st.error(f"The planned share in the new version must be between 0% and 100% (you entered "
+             f"{planned_share:.0%}), so both versions get people. Change it under Decision rules.")
+    st.stop()
 
 labels = {m: preset.get("labels", {}).get(m, m) for m in metric_names}
 old_name, new_name = preset.get("versions", (control, treatment))

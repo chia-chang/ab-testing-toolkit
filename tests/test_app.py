@@ -96,6 +96,7 @@ def test_broken_split_marks_steps_as_reference_only():
     page = _html(at)
     assert "For reference only" in page
     assert "Very sure" not in page
+    assert "Not interpretable" in page
 
 
 def test_home_page_offers_three_paths():
@@ -106,3 +107,60 @@ def test_home_page_offers_three_paths():
         assert title in page
     at.button(key="go_Plan").click().run()
     assert "14,751" in _html(at)
+
+
+def test_plan_table_follows_split():
+    # 20% on the new version: the answer and the table must use the same uneven split.
+    at = _app("Plan", plan_share=20)
+    assert not at.exception
+    page = _html(at)
+    assert "people on the old version" in page
+    table = at.dataframe[0].value
+    yours = table[table["Smallest change"].str.contains("yours")].iloc[0]
+    assert yours["Old version"] != yours["New version"]
+    assert yours["Old version"] in page and yours["New version"] in page
+
+
+def test_plan_bad_inputs_replace_the_answer():
+    for state in ({"plan_base": 0.0}, {"plan_base": 100.0}, {"plan_daily": 0}, {"plan_rel": 0.0}):
+        at = _app("Plan", **state)
+        assert not at.exception
+        page = _html(at)
+        assert "Fix the inputs above" in page, state
+        assert "You need about" not in page, state
+
+
+def test_totals_zero_people_is_an_error_not_a_stale_answer():
+    at = _app("Analyze", analyze_source="totals", t_n_old=0, t_k_old=0)
+    assert not at.exception
+    assert any("too few" in e.value for e in at.error)
+    assert "Ship the new version" not in _html(at)
+
+
+def test_totals_hides_options_that_cannot_apply():
+    at = _app("Analyze", analyze_source="totals")
+    labels = [w.label for w in at.multiselect]
+    assert "Must not get worse" not in labels
+    assert not any("CUPED" in label for label in labels)
+
+
+def test_plan_for_an_average_with_cuped():
+    at = _app("Plan", plan_metric="average", plan_mean=50.0, plan_sd=80.0, plan_rel=5.0)
+    assert not at.exception
+    plain = _html(at)
+    at2 = _app("Plan", plan_metric="average", plan_mean=50.0, plan_sd=80.0, plan_rel=5.0, plan_rho=0.7)
+    assert "CUPED cuts the people needed by 49%" in _html(at2)
+    assert plain != _html(at2)
+
+
+def test_plan_unit_switch_keeps_the_same_change():
+    at = _app("Plan")
+    at.selectbox(key="plan_kind").set_value("percentage points").run()
+    assert at.number_input(key="plan_pp").value == 1.0  # +10% relative on a 10% rate = +1 pp
+    assert "14,751" in _html(at)
+
+
+def test_plan_long_test_gets_a_warning():
+    at = _app("Plan", plan_base=2.0)  # 2% baseline, +10%, 5,000/day: about 33 days
+    assert not at.exception
+    assert any("over four weeks" in i.value for i in at.info)
