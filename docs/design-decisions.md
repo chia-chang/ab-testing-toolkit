@@ -81,3 +81,21 @@ something did, and no bias from CUPED.
 Off by default (0%). When set, a significant win smaller than it reads "Not worth shipping". With
 a big enough sample, tiny changes become statistically real; whether they're worth the cost is a
 business question, so the user sets the bar before reading the result.
+
+## Multiple comparisons
+
+- **Secondary metrics: Holm.** Uniformly more powerful than Bonferroni and just as safe. Applied
+  only to "also measured" metrics: the primary is pre-registered, and guardrails are deliberately
+  left uncorrected, because a correction would make real harm easier to miss.
+- **Several versions: Bonferroni at α / m.** Holm would be slightly more powerful, but Bonferroni
+  gives confidence intervals at one clear level that agree with the significance calls, which
+  matters more for a reader than the last bit of power.
+- **One SRM check for all groups.** A broken split in any arm makes the whole test suspect.
+
+## Accessibility
+
+- White text on the answer cards uses darker shades of the same muted hues so every pair passes
+  WCAG AA (at least 4.5:1). Secondary grey text was darkened to pass on both backgrounds.
+- Decorative icons are hidden from screen readers; the "how sure" ring has a text label; good and
+  bad are always shown with an icon and a word as well as a colour.
+- Invalid inputs are outlined, explained right under the box, and announced (`role="alert"`).

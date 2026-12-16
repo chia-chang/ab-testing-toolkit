@@ -30,6 +30,14 @@ BAD = ("#c47b72", "#f4e1dd", "#8a453d")
 NEUTRAL = ("#aaa297", "#ece8e2", "#6f685f")
 WARN = ("#c9a55e", "#f3e8cf", "#7f6326")
 OLD_BAR = "#d9d4cc"
+# Darker versions of the same muted hues, used behind white text on the big answer cards.
+# Each passes WCAG AA (4.5:1) for normal-size white text.
+HERO = {GOOD[0]: "#637c57", BAD[0]: "#a3625b", NEUTRAL[0]: "#7d7366", WARN[0]: "#917030"}
+
+
+def hero_bg(strong: str) -> str:
+    c = HERO.get(strong, strong)
+    return f"linear-gradient(135deg, {c} 0%, {c} 60%, {c}f2 100%)"
 
 CSS = """
 <style>
@@ -54,7 +62,7 @@ section[data-testid="stSidebar"] { background: #ece8e1 !important; border-right:
   background: #faf8f5; margin: 14px; border-radius: 28px; height: calc(100% - 28px);
   box-shadow: 0 1px 2px rgba(40,30,10,.04), 0 10px 30px rgba(40,30,10,.06);
 }
-[data-testid="stSidebar"] h2 { font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: #8b867f; font-weight: 600; }
+[data-testid="stSidebar"] h2 { font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: #6b6761; font-weight: 600; }
 [data-testid="stSidebar"] [role="radiogroup"] { gap: 8px; display: flex; flex-direction: column; align-items: stretch; width: 100%; }
 [data-testid="stSidebar"] .stRadio, [data-testid="stSidebar"] .stRadio > div { width: 100%; }
 [data-testid="stSidebar"] [role="radiogroup"] label {
@@ -79,7 +87,7 @@ section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [da
 .brand { font-weight: 700; font-size: 1.1rem; letter-spacing: -.01em; color: #1d1d1b; display: flex; align-items: center; gap: 8px; }
 .brand-mark { width: 32px; height: 32px; border-radius: 11px; background: #e4ebdd; color: #4a6141; display: inline-flex;
   align-items: center; justify-content: center; font-size: 1.15rem; }
-.brand-sub { color: #8b867f; font-weight: 500; font-size: .85rem; }
+.brand-sub { color: #6b6761; font-weight: 500; font-size: .85rem; }
 
 /* One card style everywhere: white, rounded, soft shadow, no hairline border. */
 [class*="st-key-card"] { background: #faf8f5; border: none !important; border-radius: 28px !important;
@@ -89,7 +97,7 @@ section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [da
 
 .land { padding: 0 2px; }
 .land-icon { width: 54px; height: 54px; border-radius: 18px; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; }
-.land-when { margin-top: 20px; font-size: .72rem; letter-spacing: .07em; text-transform: uppercase; color: #8b867f; font-weight: 600; }
+.land-when { margin-top: 20px; font-size: .72rem; letter-spacing: .07em; text-transform: uppercase; color: #6b6761; font-weight: 600; }
 .land h3 { font-size: 1.3rem; font-weight: 600; margin: 4px 0 6px; }
 .land p { color: #6f6a62; font-size: .94rem; line-height: 1.5; min-height: 4.4em; margin: 0 0 6px; }
 [class*="st-key-go_"] button { background: #1d1d1b; border-color: #1d1d1b; border-radius: 999px; }
@@ -104,10 +112,14 @@ section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [da
 [data-testid="stButtonGroup"] button { cursor: pointer; min-height: 38px; padding-left: 16px !important; padding-right: 16px !important; }
 [data-testid="stButtonGroup"] button:hover { background: #efebe4; border-color: #cfc8bc; }
 
+/* Invalid input: a short note right under the box. */
+.field-err { display: flex; gap: 6px; align-items: center; color: #8a453d; font-size: .86rem; font-weight: 600; margin: -4px 0 4px; }
+.field-err .ms { font-size: 1.05rem; }
+
 /* Plan page: the inputs read as one sentence. */
 .fill-title { font-size: 1.1rem; font-weight: 600; margin-bottom: 4px; }
 .fill { font-size: 1.12rem; color: #1d1d1b; line-height: 1.4; }
-.fill-hint { color: #9a948b; font-size: .92rem; }
+.fill-hint { color: #767067; font-size: .92rem; }
 .fill-note { color: #6f6a62; font-size: .9rem; background: #f1eee8; border-radius: 14px; padding: 10px 14px; margin-top: 6px; }
 .st-key-card_plan [data-testid="stNumberInputStepDown"], .st-key-card_plan [data-testid="stNumberInputStepUp"] { display: none; }
 .st-key-card_plan input { font-size: 1.05rem; font-weight: 600; text-align: center; }
@@ -135,50 +147,53 @@ section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [da
 .ab { color: #1d1d1b; }
 .ab * { box-sizing: border-box; }
 .ab-head h1 { font-size: 2.5rem; line-height: 1.1; font-weight: 600; margin: 0 0 .5rem; letter-spacing: -.02em; }
-.ab-head p { color: #7d776f; margin: 0 0 1.6rem; font-size: 1rem; max-width: 48rem; line-height: 1.55; }
+.ab-head p { color: #6b665f; margin: 0 0 1.6rem; font-size: 1rem; max-width: 48rem; line-height: 1.55; }
 .ab-card {
   background: #faf8f5; border-radius: 26px; padding: 24px 26px;
   box-shadow: 0 1px 2px rgba(40,30,10,.04), 0 10px 30px rgba(40,30,10,.06);
   position: relative; overflow: hidden;
 }
 .ab-section { font-size: 1.15rem; font-weight: 600; margin: 34px 0 4px; }
-.ab-section-sub { color: #8b867f; font-size: .92rem; margin: 0 0 14px; }
-.ab-muted { color: #8b867f; font-size: .88rem; line-height: 1.45; }
+.ab-section-sub { color: #6b6761; font-size: .92rem; margin: 0 0 14px; }
+.ab-muted { color: #6b6761; font-size: .88rem; line-height: 1.45; }
 .ab-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
 
 /* answer */
 .hero { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; align-items: end; color: #fff; padding: 32px 36px; min-height: 230px; }
 .hero h2 { font-size: 2.6rem; line-height: 1.05; font-weight: 600; letter-spacing: -.02em; margin: 14px 0 10px; }
-.hero .q { opacity: .92; font-size: 1rem; line-height: 1.5; max-width: 32rem; }
+.hero .q { opacity: 1; font-size: 1rem; line-height: 1.5; max-width: 32rem; }
 .hero .chip { background: rgba(255,255,255,.22); color: #fff; }
 .hero .stats { display: grid; grid-template-columns: repeat(3, auto); gap: 10px 20px; justify-content: end; }
 .hero .stats b { display: block; font-size: 1.7rem; font-weight: 600; }
-.hero .stats span { opacity: .85; font-size: .82rem; }
-.hero .stats small { display: block; opacity: .85; font-size: .78rem; margin-top: 2px; }
+.hero .stats span { opacity: .95; font-size: .82rem; }
+.hero .stats small { display: block; opacity: .95; font-size: .78rem; margin-top: 2px; }
 .hero .blob { position: absolute; right: -70px; top: -80px; width: 280px; height: 280px; border-radius: 50%; background: rgba(255,255,255,.09); }
 .hero > div { position: relative; }
+.hero.compact { min-height: 0; padding: 20px 28px; grid-template-columns: 1fr; }
+.hero.compact h2 { font-size: 1.4rem !important; margin: 8px 0 4px; }
 
 /* three checks */
 .steps { display: grid; grid-template-columns: 1fr 28px 1fr 28px 1fr; align-items: stretch; }
 .arrow { display: grid; place-items: center; color: #b3ada4; font-size: 1.3rem; }
+.arms { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
 .step { display: flex; flex-direction: column; gap: 10px; }
 .step.dim { opacity: .5; filter: grayscale(.8); }
 .step .unreliable { font-size: .75rem; font-weight: 700; color: #7f6326; background: #f3e8cf; border-radius: 8px; padding: 4px 8px; align-self: flex-start; }
 .note { display: flex; gap: 10px; align-items: flex-start; padding: 14px 4px 0; font-size: .88rem; color: #5d5952; line-height: 1.45; }
-.note .ms { color: #8b867f; margin-top: 1px; }
+.note .ms { color: #6b6761; margin-top: 1px; }
 .chip-sim { background: #f3e8cf; color: #7f6326; }
 .step .top { display: flex; align-items: center; justify-content: space-between; }
-.step .num { font-size: .72rem; letter-spacing: .08em; font-weight: 700; color: #8b867f; }
+.step .num { font-size: .72rem; letter-spacing: .08em; font-weight: 700; color: #6b6761; }
 .step .badge { width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center; font-weight: 700; font-size: .95rem; }
 .step h3 { font-size: 1rem; font-weight: 600; margin: 0; }
 .step .ans { font-size: 1.6rem; font-weight: 600; letter-spacing: -.01em; line-height: 1.1; }
 .step .txt { font-size: .9rem; line-height: 1.45; color: #3b3935; }
-.step .foot { margin-top: auto; font-size: .78rem; color: #8b867f; }
+.step .foot { margin-top: auto; font-size: .78rem; color: #6b6761; }
 .range { margin: 14px 0 0; position: relative; height: 34px; }
 .range .track { position: absolute; top: 14px; left: 0; right: 0; height: 6px; border-radius: 99px; background: #eee9e2; }
 .range .band { position: absolute; top: 10px; height: 14px; border-radius: 99px; }
 .range .zero { position: absolute; top: 3px; width: 2px; height: 28px; background: #1d1d1b; border-radius: 2px; }
-.range .zl { position: absolute; top: -14px; font-size: .7rem; color: #8b867f; transform: translateX(-50%); white-space: nowrap; }
+.range .zl { position: absolute; top: -14px; font-size: .7rem; color: #6b6761; transform: translateX(-50%); white-space: nowrap; }
 .range .dot { position: absolute; top: 8px; width: 18px; height: 18px; border-radius: 50%; border: 3px solid #faf8f5; transform: translateX(-50%); box-shadow: 0 2px 6px rgba(0,0,0,.15); }
 .ring { position: relative; width: 78px; height: 78px; flex: none; border-radius: 50%; }
 .ring .v { position: absolute; inset: 9px; border-radius: 50%; background: #faf8f5; display: grid; place-items: center; font-weight: 600; font-size: .95rem; }
@@ -186,9 +201,9 @@ section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [da
 /* every metric */
 .mlist { display: grid; gap: 10px; }
 .mrow { display: grid; grid-template-columns: 1.3fr 2fr auto; gap: 24px; align-items: center; padding: 18px 24px; }
-.mrow .role { font-size: .75rem; color: #8b867f; margin-bottom: 2px; }
+.mrow .role { font-size: .75rem; color: #6b6761; margin-bottom: 2px; }
 .mrow .name { font-weight: 600; }
-.hb { display: grid; grid-template-columns: 54px 1fr 64px; gap: 10px; align-items: center; font-size: .8rem; color: #8b867f; }
+.hb { display: grid; grid-template-columns: 54px 1fr 64px; gap: 10px; align-items: center; font-size: .8rem; color: #6b6761; }
 .hb + .hb { margin-top: 6px; }
 .hb .tr { height: 12px; border-radius: 99px; background: #f0ece6; overflow: hidden; }
 .hb .fl { height: 100%; border-radius: 99px; }
@@ -296,7 +311,7 @@ def _hero(res: ExperimentResult, labels: dict, old: str, new: str) -> str:
         why = f"The new version does better on “{pl}”, and the gap is too big to be luck."
     else:
         why = f"The new version does worse on “{pl}”, and the gap is too big to be luck."
-    bg = f"linear-gradient(135deg, {strong}ee 0%, {strong} 100%)"
+    bg = hero_bg(strong)
     return f"""
     <div class="ab-card hero" style="background:{bg}">
       <div class="blob"></div>
@@ -311,7 +326,7 @@ def _hero(res: ExperimentResult, labels: dict, old: str, new: str) -> str:
         <div><b>{lift(p)}</b><span>relative change</span>{abs_change(p)}</div>
       </div>
     </div>
-    <div class="note"><span class="ms">schedule</span><div><b>Decide once, at the planned end date.</b> Checking every day and
+    <div class="note"><span class="ms" aria-hidden="true">schedule</span><div><b>Decide once, at the planned end date.</b> Checking every day and
       stopping as soon as it looks significant makes false wins far more likely.</div></div>"""
 
 
@@ -319,14 +334,17 @@ def _hero(res: ExperimentResult, labels: dict, old: str, new: str) -> str:
 
 def _badge(icon: str, colours: tuple[str, str, str]) -> str:
     _, soft, ink = colours
-    return f'<div class="badge" style="background:{soft};color:{ink}">{icon}</div>'
+    return f'<div class="badge" aria-hidden="true" style="background:{soft};color:{ink}">{icon}</div>'
 
 
 def _step1(res: ExperimentResult) -> str:
     s = res.srm
-    a, b = s.observed_ratios
+    observed = " / ".join(f"{x:.1%}" for x in s.observed_ratios)
+    planned = " / ".join(f"{x:.0%}" for x in s.expected_ratios)
+    split = " / ".join(f"{x:.0%}" for x in s.observed_ratios)
+    labels = "old / new" if len(s.observed_ratios) == 2 else "across versions"
     icon, colours, ans, txt = {
-        "ok": ("✓", GOOD, "Yes", f"Users were split {a:.0%} / {b:.0%}, matching the plan."),
+        "ok": ("✓", GOOD, "Yes", f"Users were split {split}, matching the plan."),
         "warning": ("!", WARN, "Mostly", "The split is a little uneven. Worth a quick check, but not "
                                          "enough to throw the results out."),
         "mismatch": ("✕", BAD, "No", "One group got far more users than planned, so something likely "
@@ -335,10 +353,10 @@ def _step1(res: ExperimentResult) -> str:
     return f"""
     <div class="ab-card step">
       <div class="top"><span class="num">STEP 1</span>{_badge(icon, colours)}</div>
-      <h3>Was the test fair? <span style="color:#8b867f;font-weight:500;font-size:.85rem">(SRM check)</span></h3>
+      <h3>Was the test fair? <span style="color:#6b6761;font-weight:500;font-size:.85rem">(SRM check)</span></h3>
       <div class="ans">{ans}</div>
       <div class="txt">{txt}</div>
-      <div class="foot">Split: {a:.1%} old / {b:.1%} new (planned {s.expected_ratios[0]:.0%} / {s.expected_ratios[1]:.0%})</div>
+      <div class="foot">Split: {observed} {labels} (planned {planned})</div>
     </div>"""
 
 
@@ -365,9 +383,9 @@ def _step2(res: ExperimentResult, labels: dict, dim: bool) -> str:
       <div class="top"><span class="num">STEP 2</span>{_badge(icon, colours)}</div>
       {UNRELIABLE if dim else ""}
       <h3>Did it make a real difference?</h3>
-      <div class="ans">{ans} <span style="font-size:1rem;color:#8b867f;font-weight:500">({lift(p)})</span></div>
+      <div class="ans">{ans} <span style="font-size:1rem;color:#6b6761;font-weight:500">({lift(p)})</span></div>
       <div class="txt">{txt}</div>
-      <div class="range">
+      <div class="range" aria-hidden="true">
         <div class="track"></div>
         <div class="band" style="left:{pos(lo):.1f}%;width:{pos(hi) - pos(lo):.1f}%;background:{soft}"></div>
         <div class="zero" style="left:calc({pos(0):.1f}% - 1px)"></div>
@@ -407,7 +425,7 @@ def _step3(res: ExperimentResult, labels: dict, dim: bool) -> str:
       <div class="txt">Until the split is fixed, any “chance the new version is better” would be
         misleading, so it isn't shown.</div>
     </div>"""
-    ring = (f'<div class="ring" style="background:conic-gradient({strong} {360 * max(val, .02):.0f}deg, '
+    ring = (f'<div class="ring" role="img" aria-label="{pct(val)} chance" style="background:conic-gradient({strong} {360 * max(val, .02):.0f}deg, '
             f'#eee9e2 0)"><div class="v">{pct(val)}</div></div>')
     return f"""
     <div class="ab-card step{' dim' if dim else ''}">
@@ -449,18 +467,19 @@ def _cuped_note(res: ExperimentResult, labels: dict) -> str:
     if not res.cuped or res.primary not in res.cuped:
         return ""
     cr = res.cuped[res.primary]
-    return (f'<div class="note"><span class="ms">tune</span><div><b>Sharpened with pre-test data (CUPED).</b> Part of the '
+    return (f'<div class="note"><span class="ms" aria-hidden="true">tune</span><div><b>Sharpened with pre-test data (CUPED).</b> Part of the '
             f'difference between people was predictable before the test (e.g. heavy buyers stay heavy '
             f'buyers). Removing it cut the noise in \u201c{html.escape(labels[res.primary])}\u201d by '
             f'{cr.variance_reduction:.0%}, worth about {cr.sample_size_multiplier:.1f}x the people.</div></div>')
 
 
 def plan_answer(title: str, text: str, tone: tuple[str, str, str],
-                stats: list[tuple[str, str]] | None = None, chip: str = "The plan") -> str:
+                stats: list[tuple[str, str]] | None = None, chip: str = "The plan",
+                compact: bool = False) -> str:
     strong = tone[0]
     stats_html = "".join(f"<div><b>{v}</b><span>{html.escape(k)}</span></div>" for v, k in (stats or []))
     return f"""
-    <div class="ab"><div class="ab-card hero" style="background:linear-gradient(135deg, {strong}ee 0%, {strong} 100%)">
+    <div class="ab"><div class="ab-card hero{' compact' if compact else ''}" style="background:{hero_bg(strong)}">
       <div class="blob"></div>
       <div><span class="ab-pill chip">{html.escape(chip)}</span><h2 style="font-size:2.1rem">{html.escape(title)}</h2>
         <div class="q">{html.escape(text)}</div></div>
@@ -468,13 +487,14 @@ def plan_answer(title: str, text: str, tone: tuple[str, str, str],
     </div></div>"""
 
 
-def results(res: ExperimentResult, labels: dict, old: str, new: str) -> str:
+def results(res: ExperimentResult, labels: dict, old: str, new: str, hero: bool = True) -> str:
     """The answer and the three checks behind it: everything a first-time reader needs."""
     dim = res.srm.is_mismatch
+    title = "Why? Three checks, in order" if hero else f"The three checks: {html.escape(new)} vs {html.escape(old)}"
     return f"""
     <div class="ab">
-      {_hero(res, labels, old, new)}
-      <div class="ab-section">Why? Three checks, in order</div>
+      {_hero(res, labels, old, new) if hero else ""}
+      <div class="ab-section">{title}</div>
       <div class="steps">
         {_step1(res)}<div class="arrow">→</div>
         {_step2(res, labels, dim)}<div class="arrow">→</div>
@@ -503,11 +523,75 @@ TONES = {  # soft background + ink for each part of the app
 }
 
 
+def multi_overview(mres, labels: dict, names: dict) -> str:
+    """Answer for a test with several new versions, plus one card per version."""
+    primary = mres.primary
+    pl = html.escape(labels[primary])
+    m = mres.m
+    per_test = mres.alpha / m
+    winner = mres.winner
+    headline, icon, (strong, _, _) = HEADLINES[mres.decision]
+    if mres.decision == Decision.INVESTIGATE:
+        why = ("The versions got very different numbers of users, which usually means something broke. "
+               "Don't trust the numbers below until that's fixed.")
+    elif winner:
+        headline = f"Ship “{html.escape(names[winner])}”."
+        why = (f"It beat “{html.escape(names[mres.control])}” on “{pl}”, and the gap is too big to be luck, "
+               f"even after allowing for testing {m} new versions at once.")
+    elif mres.decision == Decision.DONT_SHIP:
+        headline = "Don't ship any of them."
+        why = "Every new version did worse, or hurt a metric that must not get worse."
+    else:
+        why = (f"None of the new versions beat “{html.escape(names[mres.control])}” on “{pl}” by enough, "
+               f"once you allow for testing {m} versions at once.")
+    first = next(iter(mres.arms.values())).metrics[primary]
+    stats = [f'<div><b>{fmt(first, first.control_mean)}</b><span>{html.escape(names[mres.control])}</span></div>']
+    for arm, r in mres.arms.items():
+        p = r.metrics[primary]
+        stats.append(f'<div><b>{fmt(p, p.treatment_mean)}</b><span>{html.escape(names[arm])}</span></div>')
+    cards = []
+    for arm, r in mres.arms.items():
+        p = r.metrics[primary]
+        sicon, word, colours = status_of(p)
+        if r.srm.is_mismatch:
+            sicon, word, colours = "!", "Fix the split first", WARN
+        extra = ""
+        if not p.is_significant and p.p_value < mres.alpha and not r.srm.is_mismatch:
+            extra = (f'<div class="txt" style="margin-top:6px">On its own this would look like a win '
+                     f'(p = {p.p_value:.3f}), but with {m} versions each needs p &lt; {per_test:.3g}.</div>')
+        crown = ' <span class="ab-pill" style="background:#e4ebdd;color:#4a6141">Best</span>' if arm == winner else ""
+        cards.append(f"""
+        <div class="ab-card step">
+          <div class="top"><span class="num">{html.escape(names[arm]).upper()}</span>{_badge(sicon, colours)}</div>
+          <div class="ans">{lift(p)}{crown}</div>
+          <div class="txt">{fmt(p, p.control_mean)} → {fmt(p, p.treatment_mean)} on “{pl}”. <b>{word}.</b></div>
+          {extra}
+        </div>""")
+    bg = hero_bg(strong)
+    return f"""
+    <div class="ab">
+      <div class="ab-card hero" style="background:{bg}">
+        <div class="blob"></div>
+        <div>
+          <span class="ab-pill chip">{icon}&nbsp; The answer · {m} new versions · main goal: “{pl}”</span>
+          <h2>{headline}</h2>
+          <div class="q">{why}</div>
+        </div>
+        <div class="stats" style="grid-template-columns: repeat({m + 1}, auto)">{"".join(stats)}</div>
+      </div>
+      <div class="note"><span class="ms" aria-hidden="true">rule</span><div><b>Testing several versions raises the bar.</b>
+        With {m} new versions, the chance that one looks better by luck alone goes up, so each is tested at
+        p &lt; {per_test:.3g} instead of {mres.alpha:g}. Decide once, at the planned end date.</div></div>
+      <div class="ab-section">Each new version vs “{html.escape(names[mres.control])}”</div>
+      <div class="arms">{"".join(cards)}</div>
+    </div>"""
+
+
 def landing_card(icon: str, title: str, text: str, when: str, tone: tuple[str, str]) -> str:
     bg, ink = tone
     return f"""
     <div class="ab land">
-      <div class="land-icon" style="background:{bg};color:{ink}"><span class="ms">{icon}</span></div>
+      <div class="land-icon" style="background:{bg};color:{ink}"><span class="ms" aria-hidden="true">{icon}</span></div>
       <div class="land-when">{html.escape(when)}</div>
       <h3>{html.escape(title)}</h3>
       <p>{html.escape(text)}</p>

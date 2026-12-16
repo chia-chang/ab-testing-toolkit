@@ -40,7 +40,8 @@ def test_totals_mode():
 def test_totals_errors_are_specific():
     at = _app("Analyze", analyze_source="totals", t_k_old=6000)
     assert not at.exception
-    assert any("can't be bigger" in e.value for e in at.error)
+    assert "be more than the 5,000 who saw it" in _html(at)
+    assert "Fix the highlighted box above" in _html(at)
 
 
 def test_totals_survive_mode_switch():
@@ -126,14 +127,14 @@ def test_plan_bad_inputs_replace_the_answer():
         at = _app("Plan", **state)
         assert not at.exception
         page = _html(at)
-        assert "Fix the inputs above" in page, state
+        assert "highlighted box" in page, state
         assert "You need about" not in page, state
 
 
 def test_totals_zero_people_is_an_error_not_a_stale_answer():
     at = _app("Analyze", analyze_source="totals", t_n_old=0, t_k_old=0)
     assert not at.exception
-    assert any("too few" in e.value for e in at.error)
+    assert "at least 30 people needed" in _html(at)
     assert "Ship the new version" not in _html(at)
 
 
@@ -164,3 +165,13 @@ def test_plan_long_test_gets_a_warning():
     at = _app("Plan", plan_base=2.0)  # 2% baseline, +10%, 5,000/day: about 33 days
     assert not at.exception
     assert any("over four weeks" in i.value for i in at.info)
+
+
+def test_pricing_example_compares_three_versions():
+    at = _app("Examples", example="pricing")
+    assert not at.exception
+    page = _html(at)
+    assert "Ship “Annual plan first”" in page
+    assert "On its own this would look like a win" in page  # social proof, p ≈ 0.027 > 0.025
+    assert "The three checks: Annual plan first vs Current page" in page
+

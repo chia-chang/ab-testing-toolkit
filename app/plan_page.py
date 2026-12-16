@@ -13,7 +13,7 @@ from abkit.planning import sample_size_mean, sample_size_proportion
 
 import app_ui
 from app_ui import GOOD, NEUTRAL, WARN
-from widgets import pills
+from widgets import field_error, fix_summary, highlight, pills
 
 ALPHAS = {0.01: "Strict · 0.01", 0.05: "Standard · 0.05", 0.10: "Lenient · 0.10"}
 RATE, AVERAGE = "rate", "average"
@@ -58,7 +58,14 @@ def render_plan() -> None:
     metric = pills(top[1], "What are you measuring?", [RATE, AVERAGE], key="plan_metric", default=RATE,
                    format_func={RATE: "A rate (e.g. sign-ups)", AVERAGE: "An average (e.g. spend)"}.get)
     deadline_mode = goal == DEADLINE
-    problems: list[str] = []
+    problems: list[str] = []  # short summaries, shown in the card that replaces the answer
+    bad_keys: list[str] = []
+
+    def bad(key: str, short: str, where=None) -> None:
+        bad_keys.append(key)
+        problems.append(short)
+        if where is not None:
+            field_error(where, short)
 
     with st.container(border=True, key="card_plan"):
         st.html('<div class="ab fill-title">Tell us about your test</div>')
@@ -72,8 +79,7 @@ def render_plan() -> None:
             _words(r1[2], "% of people convert <span class='fill-hint'>(sign up, buy, click…)</span>")
             baseline, std = base_pct / 100, None
             if not 0 < base_pct < 100:
-                problems.append("The conversion rate today must be between 0% and 100%, not "
-                                f"{base_pct:g}%. A rate of exactly 0% or 100% can't change in both directions.")
+                bad("plan_base", "Today's rate must be above 0% and below 100%.", st)
         else:
             r1 = st.columns([1.5, 1, 1.6, 1, 0.65], vertical_alignment="center")
             _words(r1[0], "Today, the average is")
@@ -84,10 +90,9 @@ def render_plan() -> None:
                                      key="plan_sd", label_visibility="collapsed")
             _words(r1[4], "<span class='fill-hint'>(std. dev.)</span>")
             if baseline <= 0:
-                problems.append("The average today must be above 0.")
+                bad("plan_mean", "The average must be above 0.", st)
             if std <= 0:
-                problems.append("The spread (standard deviation) must be above 0. Your analytics tool or a "
-                                "spreadsheet (STDEV) can give it; for spend it's often bigger than the average.")
+                bad("plan_sd", "The spread must be above 0 (a spreadsheet's STDEV gives it).", st)
 
         # Line 2: the change worth catching, or the days available.
         rel = target = None
@@ -110,10 +115,11 @@ def render_plan() -> None:
                 rel = (pp / 100) / baseline if baseline > 0 else 0
             if metric == RATE:
                 _words(r2[3], "or bigger.")
+            change_key = "plan_pp" if kind == PP else "plan_rel"
             if rel <= 0:
-                problems.append("The change to catch must be bigger than 0.")
+                bad(change_key, "The change to catch must be above 0.", st)
             elif metric == RATE and baseline > 0 and baseline * (1 + rel) >= 1:
-                problems.append("That change would push the rate past 100%. Pick a smaller change.")
+                bad(change_key, "That change would push the rate past 100%.", st)
             else:
                 target = baseline * (1 + rel)
         else:
@@ -123,7 +129,7 @@ def render_plan() -> None:
                                                 key="plan_deadline", label_visibility="collapsed")
             _words(r2[2], "days.")
             if days_available < 1:
-                problems.append("The test needs to run for at least 1 day.")
+                bad("plan_deadline", "The test needs at least 1 day.", st)
 
         # Line 3: traffic.
         r3 = st.columns([1.25, 1, 2.6], vertical_alignment="center")
@@ -132,7 +138,7 @@ def render_plan() -> None:
                                    label_visibility="collapsed")
         _words(r3[2], "new people could join the test.")
         if daily < 1:
-            problems.append("At least 1 new person per day has to be able to join the test.")
+            bad("plan_daily", "At least 1 person a day must be able to join.", st)
 
         if target is not None and not problems:
             if metric == RATE:
@@ -164,13 +170,15 @@ def render_plan() -> None:
                      "Leave at 0 if you won't use pre-test data.",
             )
             if not 0 < traffic:
-                problems.append("The share of daily people in the test must be above 0%.")
+                bad("plan_traffic", "More options: share in the test must be above 0%.", o1)
             if not 0 < share < 1:
-                problems.append("The share on the new version must be between 0% and 100%, so both versions get people.")
+                bad("plan_share", "More options: share on the new version must be between 0% and 100%.", o1)
 
     # Bad input: say exactly what's wrong instead of leaving an old answer on screen.
     if problems:
-        st.html(app_ui.plan_answer("Fix the inputs above to see a plan.", " ".join(problems), WARN, chip="Needs a fix"))
+        highlight(bad_keys)
+        title, body = fix_summary(problems)
+        st.html(app_ui.plan_answer(title, body, WARN, chip="Needs a fix", compact=True))
         return
 
     vr = rho**2

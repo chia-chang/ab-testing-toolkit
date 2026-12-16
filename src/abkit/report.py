@@ -54,6 +54,14 @@ def _p_eq(p: float) -> str:
 
 def _explain_metric(r: MetricResult) -> str:
     """One or two sentences a non-statistician can act on."""
+    if r.p_adjusted is not None:
+        return _explain_metric_core(r) + (
+            f" After correcting for the other secondary metrics, {_p_eq(r.p_adjusted).replace('p', 'adjusted p', 1)}."
+        )
+    return _explain_metric_core(r)
+
+
+def _explain_metric_core(r: MetricResult) -> str:
     direction = "higher" if r.diff > 0 else "lower"
     lift = abs(r.relative_lift)
     lo, hi = r.relative_ci
@@ -148,6 +156,9 @@ def render_markdown(res: "ExperimentResult", title: str | None = None) -> str:
         elif name in res.guardrails:
             tag = " *(guardrail)*"
         lines.append(f"- {_explain_metric(r)}{tag}")
+    if res.corrected:
+        lines += ["", f"*Secondary metrics ({', '.join(res.corrected)}) are Holm-corrected as one family: "
+                  "checking several metrics makes a chance \"win\" likely, so each needs stronger evidence.*"]
 
     section = 3
     if res.cuped:

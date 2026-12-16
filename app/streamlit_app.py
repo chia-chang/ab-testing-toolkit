@@ -22,8 +22,8 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from abkit import analyze
-from abkit.datasets import load_cookie_cats, load_hillstrom, simulate_shop
+from abkit import analyze, analyze_multi
+from abkit.datasets import load_cookie_cats, load_hillstrom, simulate_pricing, simulate_shop
 from abkit.experiment import ExperimentResult
 from abkit.prep import (
     expand_totals, guess_count_col, guess_group_col, is_id_like, looks_aggregated, sum_totals, tidy_upload,
@@ -32,7 +32,7 @@ from abkit.prep import (
 import app_ui
 from plan_page import ALPHAS, render_plan
 from technical import render_technical
-from widgets import pills
+from widgets import field_error, fix_summary, highlight, pills
 
 st.set_page_config(page_title="abkit · A/B test planner & analyzer", page_icon=":material/science:", layout="wide")
 
@@ -83,6 +83,25 @@ PRESETS = {
         blurb=("**Simulated data, 20,000 customers.** We built this data so the new checkout truly "
                "raises spending by 2%, and each customer's spending last month is known. The note "
                "under the metrics shows how much last month's data sharpens the answer."),
+    ),
+    "pricing": dict(
+        title="Pricing page: three versions at once",
+        loader=lambda: simulate_pricing(),
+        group_col="version", control="current", treatments=["annual_first", "social_proof"],
+        metrics={"subscribed": "binary", "kept_30d": "binary", "pages_viewed": "continuous"},
+        primary="subscribed", guardrails=["kept_30d"], covariates=[],
+        labels={
+            "subscribed": "Subscribed",
+            "kept_30d": "Still subscribed after 30 days",
+            "pages_viewed": "Pages viewed",
+        },
+        names={"current": "Current page", "annual_first": "Annual plan first",
+               "social_proof": "Customer reviews"},
+        chip="Simulated data",
+        blurb=("**Simulated data, 24,000 visitors.** The current pricing page was tested against two new "
+               "versions at the same time: one shows the annual plan first, one adds customer reviews. "
+               "We built the data so only “Annual plan first” truly helps. **Question: which version, "
+               "if any, should we ship?**"),
     ),
 }
 PLAN, ANALYZE, EXAMPLES = "Plan", "Analyze", "Examples"
@@ -175,7 +194,8 @@ HOME = "Home"
 NAV = {HOME: ":material/home: Home", PLAN: ":material/event_note: Plan a test",
        ANALYZE: ":material/insights: Analyze results", EXAMPLES: ":material/auto_awesome: Examples"}
 EXAMPLE_TABS = {"cookie": ":material/sports_esports: Mobile game", "hillstrom": ":material/mail: Marketing email",
-                "shop": ":material/shopping_bag: Checkout (simulated)"}
+                "shop": ":material/shopping_bag: Checkout (simulated)",
+                "pricing": ":material/sell: Pricing (3 versions)"}
 
 
 def go(m: str) -> None:
@@ -183,7 +203,7 @@ def go(m: str) -> None:
 
 
 brand, nav = st.columns([1, 2.4], vertical_alignment="center")
-brand.html('<div class="brand"><span class="brand-mark ms">science</span>abkit<span class="brand-sub">A/B tests, explained</span></div>')
+brand.html('<div class="brand"><span class="brand-mark ms" aria-hidden="true">science</span>abkit<span class="brand-sub">A/B tests, explained</span></div>')
 # The home page's own cards are the navigation there, so the tabs only appear on other pages.
 if st.session_state.get("mode", HOME) == HOME:
     mode = HOME
@@ -248,34 +268,39 @@ if source == TOTALS:
                                      help="E.g. bought something, clicked, signed up.") or "Converted"
         st.markdown("##### ② Your numbers")
         c_old, c_new = st.columns(2)
-        with c_old:
-            old_name = st.text_input("Old version name", key="t_old")
-            n_old = st.number_input("People who saw it", min_value=0, step=100, key="t_n_old")
-            k_old = st.number_input(f"…of whom: {metric_label.lower()}", min_value=0, step=10, key="t_k_old")
-        with c_new:
-            new_name = st.text_input("New version name", key="t_new")
-            n_new = st.number_input("People who saw it", min_value=0, step=100, key="t_n_new")
-            k_new = st.number_input(f"…of whom: {metric_label.lower()}", min_value=0, step=10, key="t_k_new")
+        problems, bad_keys = [], []
+
+        def bad(where, key: str, short: str) -> None:
+            bad_keys.append(key)
+            problems.append(short)
+            field_error(where, short)
+
+        values = {}
+        for col, side, label in ((c_old, "old", "Old"), (c_new, "new", "New")):
+            with col:
+                name = st.text_input(f"{label} version name", key=f"t_{side}")
+                n = st.number_input("People who saw it", min_value=0, step=100, key=f"t_n_{side}")
+                if n < MIN_PER_GROUP:
+                    bad(st, f"t_n_{side}", f"{label}: at least {MIN_PER_GROUP} people needed.")
+                k = st.number_input(f"…of whom: {metric_label.lower()}", min_value=0, step=10, key=f"t_k_{side}")
+                if k > n:
+                    bad(st, f"t_k_{side}", f"{label}: can't be more than the {n:,} who saw it.")
+                values[side] = (name, n, k)
+        (old_name, n_old, k_old), (new_name, n_new, k_new) = values["old"], values["new"]
+        if old_name.strip() == new_name.strip():
+            bad(st, "t_new", "Give the two versions different names.")
+        if not problems and (k_old + k_new == 0 or (k_old == n_old and k_new == n_new)):
+            bad(st, "t_k_old", "Everyone (or no one) converted in both versions: nothing to compare.")
+            bad_keys.append("t_k_new")
+        if n_old + n_new > MAX_TOTAL_USERS:
+            bad(st, "t_n_old", f"Totals mode supports up to {MAX_TOTAL_USERS:,} people in all.")
         st.button("Reset to example numbers", on_click=reset_totals)
         st.caption("With totals only, the fairness check, the significance test and the Bayesian view "
                    "all work. CUPED and the bootstrap need one row per person, so they're skipped.")
-    problems = []
-    for name, n, k in ((old_name, n_old, k_old), (new_name, n_new, k_new)):
-        if k > n:
-            problems.append(f"**{name}**: {k:,} converted, but only {n:,} people saw it. "
-                            "The number who converted can't be bigger.")
-        elif n < MIN_PER_GROUP:
-            problems.append(f"**{name}**: {n:,} people is too few. An A/B test needs at least "
-                            f"{MIN_PER_GROUP} per version, and usually far more.")
-    if not problems and (k_old + k_new == 0 or (k_old == n_old and k_new == n_new)):
-        problems.append("Everyone (or no one) converted in both versions, so there's nothing to compare. "
-                        "Check that the numbers are in the right boxes.")
-    if n_old + n_new > MAX_TOTAL_USERS:
-        problems.append(f"Totals mode supports up to {MAX_TOTAL_USERS:,} people in all.")
-    if old_name.strip() == new_name.strip():
-        problems.append("Give the two versions different names.")
     if problems:
-        st.error("\n\n".join(problems))
+        highlight(bad_keys)
+        title, body = fix_summary(problems)
+        st.html(app_ui.plan_answer(title, body, app_ui.WARN, chip="Needs a fix", compact=True))
         st.stop()
     # Expanding totals into 0/1 rows gives exactly the same z-test, SRM and Beta posterior
     # as working from the totals directly, and lets the rest of the app stay unchanged.
@@ -359,14 +384,18 @@ if source == UPLOAD:
             control_ = left.selectbox("Old version (control)", groups_, key="up_control", index=next(
                 (i for i, g in enumerate(groups_) if re.search(r"old|control|^a$|base", g, re.I)), 0))
             others_ = [g for g in groups_ if g != control_]
-            treatment_ = left.selectbox("New version (treatment)", others_, key="up_treatment")
+            treatments_ = left.multiselect("New version(s) to compare", others_, default=others_,
+                                           key="up_treatments") if len(others_) > 1 else others_
+            if not treatments_:
+                st.info("Pick at least one new version.")
+                st.stop()
             primary_ = right.selectbox("Main goal (the decision is based on this)", outcomes, key="up_primary")
             st.caption(f"Added up {len(df):,} rows into {int(totals[count_col].sum()):,} people. "
                        "CUPED and the bootstrap need one row per person, so they're skipped.")
         df = expand_totals(totals, count_col, outcomes)
-        preset = dict(group_col="version", control=control_, treatment=treatment_,
+        preset = dict(group_col="version", control=control_, treatments=list(treatments_),
                       metrics={c: "binary" for c in outcomes}, primary=primary_, guardrails=[],
-                      covariates=[], labels={c: c for c in outcomes}, versions=(control_, treatment_))
+                      covariates=[], labels={c: c for c in outcomes})
         fixed_columns = True
     else:
         preset = dict(group_col=up_group)
@@ -382,7 +411,13 @@ if source == UPLOAD:
                 control = st.selectbox("Old version (control)", groups, index=next(
                     (i for i, g in enumerate(groups) if re.search(r"old|control|^a$|base", g, re.I)), 0))
                 others = [g for g in groups if g != control]
-                treatment = st.selectbox("New version (treatment)", others)
+                treatments = st.multiselect(
+                    "New version(s) to compare", others, default=others,
+                    help="Pick several to compare them all with the old version at once.",
+                ) if len(others) > 1 else others
+                if not treatments:
+                    st.info("Pick at least one new version.")
+                    st.stop()
             with right:
                 numeric = [c for c in cols if c != group_col
                            and (pd.api.types.is_numeric_dtype(df[c]) or df[c].dtype == bool)]
@@ -395,7 +430,8 @@ if source == UPLOAD:
                                        help="Pick it before looking at results, so you can't cherry-pick.")
 
 if fixed_columns:
-    group_col, control, treatment = preset["group_col"], preset["control"], preset["treatment"]
+    group_col, control = preset["group_col"], preset["control"]
+    treatments = preset.get("treatments") or [preset["treatment"]]
     metric_names, primary = list(preset["metrics"]), preset["primary"]
 
 cols = list(df.columns)
@@ -416,11 +452,15 @@ with st.expander("Decision rules (optional, sensible defaults are already set)")
         default=[g for g in preset.get("guardrails", []) if g in guard_options],
         help="If one of these gets significantly worse, the answer is 'don't ship'.",
     ) if guard_options else []
-    planned_share = rl.number_input(
-        "Planned share in the new version (%)", min_value=0, max_value=100, value=50, step=5,
-        help="The fairness check compares the real split with this. Most tests use 50%.",
-        key="planned_share",
-    ) / 100
+    if len(treatments) == 1:
+        planned_share = rl.number_input(
+            "Planned share in the new version (%)", min_value=0, max_value=100, value=50, step=5,
+            help="The fairness check compares the real split with this. Most tests use 50%.",
+            key="planned_share",
+        ) / 100
+    else:
+        planned_share = 0.5
+        rl.caption(f"With {len(treatments) + 1} versions, the fairness check assumes each got an equal share.")
     cov_options = [c for c in cols if c not in (group_col, *metric_names)]
     # Options that can't apply (one metric, or totals with no per-person data) are hidden, not shown empty.
     covariates = rr.multiselect(
@@ -435,17 +475,22 @@ if not 0 < planned_share < 1:
     st.stop()
 
 labels = {m: preset.get("labels", {}).get(m, m) for m in metric_names}
-old_name, new_name = preset.get("versions", (control, treatment))
+multi = len(treatments) > 1
+if multi:
+    names = {g: preset.get("names", {}).get(g, g) for g in [control, *treatments]}
+else:
+    treatment = treatments[0]
+    old_name, new_name = preset.get("versions", (control, treatment))
 
 
 # --------------------------------------------------------------------- analysis
 
-data = df[df[group_col].astype(str).isin([control, treatment])].copy()
+data = df[df[group_col].astype(str).isin([control, *treatments])].copy()
 data[group_col] = data[group_col].astype(str)
 smallest = data[group_col].value_counts().min()
 if smallest < MIN_PER_GROUP:
     st.warning(f"Fewer than {MIN_PER_GROUP} people per version is too few (one version has only "
-               f"{smallest}). Check that the version column and the two versions are right.")
+               f"{smallest}). Check that the version column and the versions are right.")
     st.stop()
 
 
@@ -460,11 +505,24 @@ def run(data, group_col, control, treatment, metrics, primary, guardrails, covar
     )
 
 
-try:
-    res: ExperimentResult = run(
-        data, group_col, control, treatment, metrics, primary, tuple(guardrails), tuple(covariates),
-        alpha, planned_share, min_lift,
+@st.cache_data(show_spinner="Running the analysis…")
+def run_multi(data, group_col, control, treatments, metrics, primary, guardrails, covariates, alpha, min_lift):
+    return analyze_multi(
+        data, group_col, control, list(treatments), metrics,
+        primary=primary, guardrails=guardrails, covariates=covariates or None, alpha=alpha,
+        min_relative_lift=min_lift,
     )
+
+
+try:
+    if multi:
+        mres = run_multi(data, group_col, control, tuple(treatments), metrics, primary, tuple(guardrails),
+                         tuple(covariates), alpha, min_lift)
+    else:
+        res: ExperimentResult = run(
+            data, group_col, control, treatment, metrics, primary, tuple(guardrails), tuple(covariates),
+            alpha, planned_share, min_lift,
+        )
 except (ValueError, KeyError) as e:
     st.error(f"Can't analyse this setup: {e}")
     st.stop()
@@ -474,7 +532,16 @@ except (ValueError, KeyError) as e:
 
 if source not in PRESETS:
     st.markdown("##### ③ Your results")
-st.html(app_ui.results(res, labels, old_name, new_name))
+if multi:
+    st.html(app_ui.multi_overview(mres, labels, names))
+    default_arm = mres.winner or treatments[0]
+    arm = pills(st, "See the three checks for", list(treatments), key=f"arm_{source}_{abs(hash(tuple(treatments)))}",
+                default=default_arm, format_func=names.get)
+    res, old_name, new_name = mres.arms[arm], names[control], names[arm]
+    data = data[data[group_col].isin([control, arm])]
+    st.html(app_ui.results(res, labels, old_name, new_name, hero=False))
+else:
+    st.html(app_ui.results(res, labels, old_name, new_name))
 with st.expander(f"Every metric, old vs new ({len(res.metrics)})"):
     st.html(app_ui.metric_details(res, labels, old_name, new_name))
 render_technical(res, data)

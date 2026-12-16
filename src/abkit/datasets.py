@@ -72,3 +72,25 @@ def simulate_shop(
     spend = habit * rng.lognormal(0, 0.3, n)
     spend = spend * np.where(group == "treatment", 1 + true_lift, 1.0)
     return pd.DataFrame({"group": group, "pre_spend": pre_spend, "spend": spend})
+
+
+def simulate_pricing(n_per_group: int = 8_000, seed: int | None = 2249) -> pd.DataFrame:
+    """Simulated A/B/n test of a pricing page: one control and two new versions.
+
+    True subscription rates: control 5.0%, "annual_first" 6.0% (a real +20%
+    lift), "social_proof" 5.2% (a small lift the test isn't sized to detect).
+    About 90% of subscribers are still subscribed after 30 days in every
+    version (``kept_30d``, a guardrail). Synthetic data, built to show
+    how comparing several versions changes the bar for calling a winner.
+    """
+    rng = np.random.default_rng(seed)
+    arms = {"current": 0.050, "annual_first": 0.060, "social_proof": 0.052}
+    frames = []
+    for name, rate in arms.items():
+        frames.append(pd.DataFrame({
+            "version": name,
+            "subscribed": (rng.random(n_per_group) < rate).astype(int),
+            "kept_30d": (rng.random(n_per_group) < 0.90).astype(int),
+            "pages_viewed": rng.poisson(4.0, n_per_group),
+        }))
+    return pd.concat(frames, ignore_index=True).sample(frac=1, random_state=seed).reset_index(drop=True)

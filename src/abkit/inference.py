@@ -37,6 +37,8 @@ class MetricResult:
     alpha: float
     is_rate: bool = False
     """True when the metric is a proportion (shown as percentages)."""
+    p_adjusted: float | None = None
+    """p-value after a multiple-comparison correction (Holm), when one was applied."""
 
     @property
     def relative_lift(self) -> float:
@@ -58,7 +60,8 @@ class MetricResult:
 
     @property
     def is_significant(self) -> bool:
-        return self.p_value < self.alpha
+        p = self.p_value if self.p_adjusted is None else self.p_adjusted
+        return p < self.alpha
 
 
 def _as_array(x) -> np.ndarray:

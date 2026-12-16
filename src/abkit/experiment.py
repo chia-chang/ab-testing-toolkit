@@ -16,7 +16,7 @@ and one column per metric::
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Mapping
 
 import pandas as pd
@@ -30,6 +30,7 @@ from .inference import (
 )
 from .bayes import BayesResult, beta_binomial, normal_means
 from .cuped import CupedResult, cuped_test
+from .multiple import holm
 from .srm import DEFAULT_SRM_ALPHA, SRMResult, srm_check
 
 
@@ -54,6 +55,8 @@ class ExperimentResult:
     alpha: float = 0.05
     min_relative_lift: float = 0.0
     """Smallest relative improvement on the primary metric worth shipping."""
+    corrected: tuple[str, ...] = ()
+    """Secondary metrics whose significance was Holm-corrected as one family."""
 
     @property
     def too_small_to_matter(self) -> bool:
@@ -96,6 +99,7 @@ class ExperimentResult:
                     "ci_low": r.ci_low,
                     "ci_high": r.ci_high,
                     "p_value": r.p_value,
+                    "p_adjusted": r.p_adjusted,
                     "significant": r.is_significant,
                 }
             )
@@ -122,6 +126,7 @@ def analyze(
     bayesian: bool = True,
     covariates: list[str] | None = None,
     min_relative_lift: float = 0.0,
+    correct_secondary: bool = True,
     seed: int | None = 0,
 ) -> ExperimentResult:
     """Analyse a two-group experiment.
@@ -146,6 +151,11 @@ def analyze(
     ``min_relative_lift`` sets the smallest improvement worth shipping (0.02 =
     2%). With huge samples, tiny effects become "significant"; this keeps a
     real-but-trivial win from being reported as "ship".
+
+    ``correct_secondary`` applies a Holm correction to the metrics that are
+    neither the primary nor a guardrail ("also measured"). The primary is
+    pre-registered, so it is tested at plain α; guardrails stay uncorrected on
+    purpose, because missing real harm is the costlier mistake there.
     """
     covariates = list(covariates or [])
     for col in [group_col, *metrics, *covariates]:
@@ -200,6 +210,14 @@ def analyze(
             )
             results[name] = cuped[name].adjusted
 
+    secondary = [m for m in results if m != primary and m not in guardrails]
+    if correct_secondary and len(secondary) >= 2:
+        adjusted = holm([results[m].p_value for m in secondary])
+        for m, pa in zip(secondary, adjusted):
+            results[m] = replace(results[m], p_adjusted=pa)
+    else:
+        secondary = []
+
     return ExperimentResult(
         control=control,
         treatment=treatment,
@@ -212,4 +230,103 @@ def analyze(
         guardrails=tuple(guardrails),
         alpha=alpha,
         min_relative_lift=min_relative_lift,
+        corrected=tuple(secondary),
     )
+
+
+# ----------------------------------------------------------------- A/B/n tests
+
+
+@dataclass
+class MultiResult:
+    """Several versions, each compared with the same control.
+
+    Each comparison is tested at α / m (Bonferroni, m = number of versions), so
+    the chance of crowning a false winner stays at α overall, and every
+    confidence interval shown is at the same, stricter level.
+    """
+
+    control: str
+    arms: dict[str, ExperimentResult]
+    srm: SRMResult
+    primary: str | None
+    alpha: float
+
+    @property
+    def m(self) -> int:
+        return len(self.arms)
+
+    @property
+    def winner(self) -> str | None:
+        """The shippable version with the biggest lift on the primary metric."""
+        ships = [a for a, r in self.arms.items() if r.decision == Decision.SHIP]
+        if not ships or self.primary is None:
+            return None
+        return max(ships, key=lambda a: self.arms[a].metrics[self.primary].relative_lift)
+
+    @property
+    def decision(self) -> str:
+        if self.srm.is_mismatch:
+            return Decision.INVESTIGATE
+        if self.winner is not None:
+            return Decision.SHIP
+        if all(r.decision == Decision.DONT_SHIP for r in self.arms.values()):
+            return Decision.DONT_SHIP
+        return Decision.NO_CLEAR_WINNER
+
+    def to_frame(self) -> pd.DataFrame:
+        frames = []
+        for arm, r in self.arms.items():
+            f = r.to_frame()
+            f.insert(0, "version", arm)
+            frames.append(f)
+        return pd.concat(frames, ignore_index=True)
+
+
+def analyze_multi(
+    df: pd.DataFrame,
+    group_col: str,
+    control: str,
+    treatments: list[str] | tuple[str, ...],
+    metrics: Mapping[str, MetricType],
+    primary: str | None = None,
+    guardrails: tuple[str, ...] | list[str] = (),
+    expected_ratios: Mapping[str, float] | None = None,
+    alpha: float = 0.05,
+    srm_alpha: float = DEFAULT_SRM_ALPHA,
+    **kwargs,
+) -> MultiResult:
+    """Analyse an A/B/n test: every version against one control.
+
+    One SRM check covers all groups at once. Each version is then analysed
+    with :func:`analyze` at α / m. The overall answer ships the version with
+    the biggest lift among those that pass every rule; if none does, it's "no
+    clear winner" (or "don't ship" when every version is worse).
+    """
+    treatments = [str(t) for t in treatments]
+    control = str(control)
+    if not treatments:
+        raise ValueError("Give at least one treatment.")
+    groups = df[group_col].astype(str)
+    names = [control, *treatments]
+    if len(set(names)) != len(names):
+        raise ValueError("Control and treatments must all be different groups.")
+    for g in names:
+        if g not in set(groups.unique()):
+            raise ValueError(f"Group '{g}' not found in column '{group_col}'.")
+    counts = {g: int((groups == g).sum()) for g in names}
+    srm = srm_check(counts, expected_ratios, alpha=srm_alpha)
+
+    m = len(treatments)
+    arms: dict[str, ExperimentResult] = {}
+    for t in treatments:
+        pair = df[groups.isin([control, t])]
+        ratios = None
+        if expected_ratios is not None:
+            total = expected_ratios[control] + expected_ratios[t]
+            ratios = {control: expected_ratios[control] / total, t: expected_ratios[t] / total}
+        res = analyze(pair, group_col, control, t, metrics, primary=primary, guardrails=guardrails,
+                      expected_ratios=ratios, alpha=alpha / m, srm_alpha=srm_alpha, **kwargs)
+        res.srm = srm  # the all-groups check is the one that matters
+        arms[t] = res
+    return MultiResult(control=control, arms=arms, srm=srm, primary=primary, alpha=alpha)

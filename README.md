@@ -57,7 +57,8 @@ Your own decision rules sit in an optional *Decision rules* panel above the resu
 compares against it), the significance level, metrics that must not get worse, and the
 **smallest improvement worth shipping**, so a real but trivial win reads "Not worth shipping".
 
-**3 · Examples.** Two real datasets and one simulation, ready to explore.
+**3 · Examples.** Two real datasets and two simulations, ready to explore, including a pricing
+page tested with three versions at once.
 
 Guard rails built into the page: if the split is broken, steps 2 and 3 are marked "for
 reference only" and the Bayesian "how sure" number is hidden instead of sounding confident;
@@ -198,6 +199,17 @@ The rules are checked in this order, and the first one that applies wins:
 | 4 | The main goal got significantly worse | ❌ Don't ship | Same question, opposite answer. |
 | 5 | Anything else | ➖ No clear winner | Without enough evidence, the honest answer is "we can't tell". |
 
+**Several metrics, several versions.** Checking many things makes a chance "win" likely, so:
+
+- Metrics that are neither the main goal nor a guardrail are **Holm-corrected** as one family. The
+  main goal is chosen in advance and tested at plain α; guardrails stay uncorrected on purpose,
+  because missing real harm is the costlier mistake.
+- With **more than one new version** (A/B/n), one fairness check covers every group, and each
+  version is compared with the control at α / m (Bonferroni), with confidence intervals at the same
+  stricter level. The answer ships the version with the biggest lift among those that pass every
+  rule. In the pricing example, *Customer reviews* would look like a win on its own (p = 0.027),
+  but not when two versions are tested (each needs p < 0.025).
+
 Optionally, set a **smallest improvement worth shipping** (say 2%). A significant win below it
 becomes ➖ "Not worth shipping": with enough users even a 0.1% change is "real", but not every
 real change is worth the cost of shipping and maintaining it.
@@ -222,6 +234,7 @@ More detail on every default: [design decisions](docs/design-decisions.md).
 | [`bayes.py`](src/abkit/bayes.py) | Beta-Binomial and normal posteriors: probability of being better, credible interval, expected loss |
 | [`experiment.py`](src/abkit/experiment.py) | `analyze()`: validation, SRM, per-metric tests, robustness checks, and the decision rule |
 | [`planning.py`](src/abkit/planning.py) | Sample size for conversion rates and averages (any split, CUPED-aware), and the smallest detectable change for a given sample |
+| [`multiple.py`](src/abkit/multiple.py) | Holm and Bonferroni corrections; `analyze_multi()` in `experiment.py` uses them for A/B/n tests |
 | [`report.py`](src/abkit/report.py) | Plain-language Markdown report |
 | [`prep.py`](src/abkit/prep.py) | Clean-up for uploaded files: yes/no text to 1/0, group and ID column detection, totals detection and expansion |
 | [`datasets.py`](src/abkit/datasets.py) | Demo data loaders (downloaded on first use) and the CUPED simulation |
@@ -237,6 +250,8 @@ The test suite checks the methods against known answers and against their own pr
   The SRM check's false alarm rate is verified the same way.
 - **Power simulation**: a real 10% → 11% lift with 20,000 users per group is detected
   over 85% of the time, in line with theory.
+- **Multiple comparisons**: Holm matches R's `p.adjust`, and with five null metrics it keeps the
+  chance of any false win near 5% (uncorrected: over 18%).
 - **Planning**: sample sizes match the textbook values (10% → 11% needs 14,751 per group),
   and a simulation confirms a test of that size really catches the lift about 80% of the time.
 - **CUPED**: removes exactly the expected share of noise (ρ²), stays unbiased across
@@ -256,7 +271,7 @@ pytest -q
 - [x] Deploy the web app publicly
 - [x] Plan mode: sample size, test duration, smallest detectable change, plan export
 - [ ] Sequential testing: check results every day without inflating false positives
-- [ ] More than two versions (A/B/n), with corrections for multiple comparisons
+- [x] More than two versions (A/B/n), with corrections for multiple comparisons
 - [ ] One-sided and non-inferiority tests ("at least not worse")
 - [x] Plan mode for averages (revenue, time on site) and CUPED, not just conversion rates
 - [ ] Share a result as a PDF or a link
